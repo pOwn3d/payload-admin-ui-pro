@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useAupT } from '../../utils/useTranslation.js'
+import { patchDoc } from './patchDoc.js'
 
 type InlineEditType = 'text' | 'select' | 'number'
 
-type SaveState = 'idle' | 'saving' | 'saved' | 'error'
+type SaveState = 'idle' | 'saving' | 'saved' | 'draft' | 'error'
 
 export interface InlineEditCellProps {
   /** Payload collection slug */
@@ -20,11 +21,15 @@ export interface InlineEditCellProps {
   type?: InlineEditType
   /** Options for select type */
   options?: string[]
-  /** Called after a successful save */
+  /** Called after a successful save. Not called when it only changed a pending draft. */
   onSaved?: (newValue: string | number) => void
   /** Children to render in display mode (defaults to value as text) */
   children?: React.ReactNode
 }
+
+/** True while a cell is open, which includes the time its save takes. */
+export const isInlineEditing = (): boolean =>
+  document.querySelector('[data-inline-edit] :is(input, select)') !== null
 
 /**
  * Inline editing cell — double-click to edit a field directly from list views.
@@ -95,20 +100,10 @@ export const InlineEditCell: React.FC<InlineEditCellProps> = ({
     }
 
     setSaveState('saving')
+    const outcome = await patchDoc(collection, docId, { [fieldName]: newValue })
+    setEditing(false)
 
-    try {
-      const res = await fetch(`/api/${collection}/${docId}`, {
-        method: 'PATCH',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [fieldName]: newValue }),
-      })
-
-      if (!res.ok) {
-        throw new Error(`PATCH failed: ${res.status}`)
-      }
-
-      setEditing(false)
+    if (outcome === 'saved') {
       setSaveState('saved')
       onSaved?.(newValue)
 
@@ -116,26 +111,37 @@ export const InlineEditCell: React.FC<InlineEditCellProps> = ({
       savedTimerRef.current = setTimeout(() => {
         setSaveState('idle')
       }, 1000)
-    } catch {
-      // Revert value and show error
-      setTempValue(String(value ?? ''))
-      setSaveState('error')
-      setEditing(false)
-
-      // Clear error indicator after 2s
-      savedTimerRef.current = setTimeout(() => {
-        setSaveState('idle')
-      }, 2000)
+      return
     }
+
+    // The published value did not change: show it again
+    setTempValue(String(value ?? ''))
+
+    // The draft notice stays until the next edit
+    if (outcome === 'draft') {
+      setSaveState('draft')
+      return
+    }
+
+    setSaveState('error')
+
+    // Clear error indicator after 2s
+    savedTimerRef.current = setTimeout(() => {
+      setSaveState('idle')
+    }, 2000)
   }, [collection, docId, fieldName, tempValue, type, value, onSaved])
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      // The card around the cell opens the document on Enter: that would leave
+      // the page before the save is sent
       if (e.key === 'Enter') {
         e.preventDefault()
+        e.stopPropagation()
         save()
       } else if (e.key === 'Escape') {
         e.preventDefault()
+        e.stopPropagation()
         cancel()
       }
     },
@@ -217,6 +223,7 @@ export const InlineEditCell: React.FC<InlineEditCellProps> = ({
         // Enter or F2 to start editing (a11y)
         if (e.key === 'Enter' || e.key === 'F2') {
           e.preventDefault()
+          e.stopPropagation()
           setEditing(true)
         }
       }}
@@ -225,6 +232,11 @@ export const InlineEditCell: React.FC<InlineEditCellProps> = ({
       {saveState === 'saved' && (
         <span style={savedIndicatorStyle} aria-label={t('inlineSaved')}>
           {'\u2713'}
+        </span>
+      )}
+      {saveState === 'draft' && (
+        <span role="status" style={draftNoticeStyle}>
+          {t('savedAsDraft')}
         </span>
       )}
       {saveState === 'error' && (
@@ -250,6 +262,7 @@ const displayStyle: React.CSSProperties = {
   alignItems: 'center',
   gap: '0.25rem',
   cursor: 'default',
+  flexWrap: 'wrap',
   borderBottom: '1px dashed transparent',
   transition: 'border-color 0.15s ease',
   // Dashed border on hover is applied via onMouseEnter/onMouseLeave
@@ -289,6 +302,14 @@ const savedIndicatorStyle: React.CSSProperties = {
   fontWeight: 700,
   marginLeft: '0.25rem',
   animation: 'aup-fade-in 0.15s ease',
+}
+
+const draftNoticeStyle: React.CSSProperties = {
+  flexBasis: '100%',
+  whiteSpace: 'normal',
+  fontSize: '0.6875rem',
+  fontWeight: 500,
+  color: 'var(--theme-elevation-600)',
 }
 
 const errorIndicatorStyle: React.CSSProperties = {

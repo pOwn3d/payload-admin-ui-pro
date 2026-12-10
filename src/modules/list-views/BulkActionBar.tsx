@@ -32,6 +32,11 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   const t = useAupT()
   const [loading, setLoading] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
+  // The notice belongs to the selection it was raised for. The bar renders null
+  // without unmounting, so it has to be dropped when that selection changes.
+  const selection = selectedIds.join()
+  const [drafted, setDrafted] = useState({ selection, count: 0 })
+  if (drafted.selection !== selection) setDrafted({ selection, count: 0 })
 
   const handleDelete = useCallback(async () => {
     if (!confirm(`Delete ${count} document(s)?`)) return
@@ -44,9 +49,11 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   const handleStatusChange = useCallback(async (newStatus: string) => {
     if (!statusField) return
     setLoading(true)
-    await bulkUpdateStatus(collection, selectedIds, statusField, newStatus)
+    const result = await bulkUpdateStatus(collection, selectedIds, statusField, newStatus)
     setLoading(false)
-    onComplete()
+    setDrafted({ selection: selectedIds.join(), count: result.drafted })
+    // Completing clears the selection, which would take the draft notice with it
+    if (result.drafted === 0) onComplete()
   }, [collection, selectedIds, statusField, onComplete])
 
   if (count === 0) return null
@@ -54,6 +61,12 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
   return (
     <div style={barStyle}>
       <span style={countStyle}>{t('selectedCount', { count: String(count) })}</span>
+
+      {drafted.count > 0 && (
+        <span role="status" style={draftNoticeStyle}>
+          {t('bulkSavedAsDraft', { count: String(drafted.count) })}
+        </span>
+      )}
 
       <div style={actionsStyle}>
         <button onClick={onSelectAll} type="button" style={btnStyle}>{t('selectAll')}</button>
@@ -63,7 +76,12 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
 
         {statusField && statusOptions && statusOptions.length > 0 && (
           <select
-            onChange={(e) => e.target.value && handleStatusChange(e.target.value)}
+            onChange={(e) => {
+              const status = e.target.value
+              // The bar can stay open: the same status must be choosable again
+              e.target.value = ''
+              if (status) handleStatusChange(status)
+            }}
             aria-label={t('bulkStatusChange')}
             defaultValue=""
             style={selectStyle}
@@ -112,6 +130,10 @@ const barStyle: React.CSSProperties = {
 
 const countStyle: React.CSSProperties = {
   fontSize: '13px', fontWeight: 700, color: 'var(--aup-accent)',
+}
+
+const draftNoticeStyle: React.CSSProperties = {
+  fontSize: '12px', color: 'var(--theme-text)',
 }
 
 const actionsStyle: React.CSSProperties = {

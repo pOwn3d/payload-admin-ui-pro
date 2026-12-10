@@ -2,7 +2,9 @@
 
 import React, { useCallback, useState } from 'react'
 import type { ListViewComponentProps } from './types.js'
-import { InlineEditCell } from './InlineEditCell.js'
+import { InlineEditCell, isInlineEditing } from './InlineEditCell.js'
+import { patchDoc } from './patchDoc.js'
+import { useAupT } from '../../utils/useTranslation.js'
 
 /**
  * Kanban list view — drag & drop columns by status field value.
@@ -16,7 +18,9 @@ export const KanbanListView: React.FC<ListViewComponentProps> = ({
   loading,
   kanbanConfig,
 }) => {
+  const t = useAupT()
   const statusField = kanbanConfig?.statusField || '_status'
+  const [savedToDraft, setSavedToDraft] = useState(false)
   const [items, setItems] = useState(docs)
   const [draggedId, setDraggedId] = useState<string | null>(null)
   const [updating, setUpdating] = useState<string | null>(null)
@@ -61,31 +65,14 @@ export const KanbanListView: React.FC<ListViewComponentProps> = ({
       setUpdating(currentDraggedId)
 
       // Persist via Payload REST API
-      try {
-        const res = await fetch(`/api/${collection}/${currentDraggedId}`, {
-          method: 'PATCH',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ [statusField]: targetColumn }),
-        })
-        if (!res.ok) {
-          // Revert on failure
-          setItems((prev) =>
-            prev.map((d) =>
-              d.id === currentDraggedId ? doc : d,
-            ),
-          )
-        }
-      } catch {
-        // Revert on error
-        setItems((prev) =>
-          prev.map((d) =>
-            d.id === draggedId ? doc : d,
-          ),
-        )
-      } finally {
-        setUpdating(null)
+      setSavedToDraft(false)
+      const outcome = await patchDoc(collection, currentDraggedId, { [statusField]: targetColumn })
+      // The board shows the published documents: put the card back when they did not change
+      if (outcome !== 'saved') {
+        setItems((prev) => prev.map((d) => (d.id === currentDraggedId ? doc : d)))
       }
+      setSavedToDraft(outcome === 'draft')
+      setUpdating(null)
     },
     [draggedId, items, collection, statusField],
   )
@@ -116,6 +103,8 @@ export const KanbanListView: React.FC<ListViewComponentProps> = ({
   }
 
   return (
+    <>
+      {savedToDraft && <div role="status" style={noticeStyle}>{t('savedAsDraft')}</div>}
     <div className="aup-kanban-board" style={boardStyle}>
       {columns.map((column) => {
         const columnDocs = grouped.get(column) || []
@@ -156,7 +145,7 @@ export const KanbanListView: React.FC<ListViewComponentProps> = ({
                       style={cardLinkStyle}
                       onClick={(e) => {
                         // Prevent navigation during drag or inline edit
-                        if (draggedId) e.preventDefault()
+                        if (draggedId || isInlineEditing()) e.preventDefault()
                         const target = e.target as HTMLElement
                         if (target.closest('[data-inline-edit]')) e.preventDefault()
                       }}
@@ -194,6 +183,7 @@ export const KanbanListView: React.FC<ListViewComponentProps> = ({
         )
       })}
     </div>
+    </>
   )
 }
 
@@ -241,6 +231,14 @@ function timeAgo(dateStr: string): string {
 }
 
 // ─── Styles ─────────────────────────────────────────────────────────────────
+
+const noticeStyle: React.CSSProperties = {
+  padding: '8px 12px',
+  borderRadius: '6px',
+  border: '1px solid var(--theme-warning-500)',
+  color: 'var(--theme-text)',
+  fontSize: '13px',
+}
 
 const boardStyle: React.CSSProperties = {
   display: 'flex',
