@@ -1,5 +1,29 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Dragging a card in the calendar view no longer overwrites `createdAt`.** An auto-detected
+  calendar now groups on, and writes to, the date field it detected. `createdAt` and `updatedAt`
+  are never written: a calendar showing them is read-only and says so. A move now keeps the time of
+  day, and a refused save is reported and the view reloaded instead of failing silently.
+
+  Dates marked `admin.readOnly`, `admin.hidden`, `admin.disabled`, `hidden` or `virtual` (directly
+  or through their container) are never written: they are skipped by detection, and naming one gives
+  a read-only calendar.
+
+  Dates already overwritten are not restored by this update.
+
+### Changed
+
+- **`listViews.collections[slug].calendarConfig` (`dateField`, `titleField`) is now read**, and takes
+  precedence over `cardConfig.subtitleField` and `cardConfig.titleField` in the calendar. A calendar
+  with no explicit date field now uses the collection's first editable content date instead of
+  `createdAt`.
+- **Dates inside rows, collapsibles, unnamed tabs and unnamed groups are now detected**, so
+  auto-detection offers the calendar view on collections that did not have it before.
+
 ## [0.7.2] - 2026-09-29
 
 Documentation release. No code change: nothing to migrate.

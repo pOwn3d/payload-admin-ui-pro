@@ -147,16 +147,20 @@ entry that has no matching built-in widget (the slot renders nothing), and it do
 | Cards | Visual cards with images and badges | A `title`, `name` or `subject` text field, or an upload/`heroImage`/`image`/`thumbnail` field |
 | Gallery | Image grid | The collection is an upload collection |
 | Kanban | Drag and drop by status | A `select` field named `status` or `_status` |
-| Calendar | Monthly grid, grouped by `cardConfig.subtitleField` | A `date` field other than the system timestamps, on a non-upload collection |
+| Calendar | Monthly grid; drag a card to change its date | A `date` field other than the system timestamps, on a non-upload collection |
 
 A collection is only touched when auto-detection (or your explicit `listViews.collections` entry)
 yields more than the table view. The chosen mode is remembered per collection in `localStorage`.
 
-The date that *unlocks* the calendar view and the date the grid *groups on* are two different
-things. Detection accepts any content `date` field, but the grid reads `cardConfig.subtitleField`
-and falls back to `createdAt` — and auto-detection never fills `subtitleField`. An auto-detected
-calendar therefore always groups by `createdAt`, whichever field triggered it; set
-`cardConfig.subtitleField` explicitly in `listViews.collections` to group on your own date.
+The calendar groups on, and writes to, one date field: `calendarConfig.dateField`, else
+`cardConfig.subtitleField`, else the first editable content `date` field stored at the top level of
+the document (rows, collapsibles, unnamed tabs and unnamed groups are looked through; named groups
+and tabs are not). A named field that is not a `date` is skipped. A date marked `admin.readOnly`,
+`admin.hidden`, `admin.disabled`, `hidden` or `virtual` is never picked on its own, and naming one
+shows it read-only. Field-level `access.update` is not checked. Dragging a card changes the day and
+keeps the time. `createdAt` and `updatedAt` are never written: with either one, or with no editable
+date field, the calendar is read-only and says so. If a save is refused, the view reports it and
+reloads.
 
 The non-table views add a toolbar with **saved views** (name the current query, view mode and
 columns; stored in Payload preferences, so they follow the user across browsers) and a **CSV
@@ -295,9 +299,7 @@ and `payload-support`.
 
 `CollectionViewConfig` takes `views` (required), `defaultView`, `cardConfig`
 (`imageField`, `titleField`, `subtitleField`, `statusField`, `statusOptions`) and `kanbanConfig`
-(`statusField`, `columns`). A `calendarConfig` key also type-checks, but nothing reads it — the
-calendar view takes its date from `cardConfig.subtitleField`. See
-[Declared but not implemented](#declared-but-not-implemented).
+(`statusField`, `columns`) and `calendarConfig` (`dateField`, `titleField`).
 
 ```ts
 adminUiProPlugin({
@@ -307,13 +309,12 @@ adminUiProPlugin({
       posts: {
         views: ['table', 'cards', 'kanban', 'calendar'],
         defaultView: 'cards',
-        // subtitleField doubles as the date the calendar view groups on.
         cardConfig: {
           titleField: 'title',
           imageField: 'heroImage',
           statusField: '_status',
-          subtitleField: 'publishedAt',
         },
+        calendarConfig: { dateField: 'publishedAt' },
         kanbanConfig: { statusField: '_status' },
       },
     },
@@ -334,7 +335,6 @@ so nobody spends an afternoon wondering why they do nothing.
 | `dashboard.maxWidgets` | Fixed at 20 (`VALIDATION_LIMITS.maxWidgets`), enforced by the save endpoint. |
 | `dashboard.allowUserCustomization` | `dashboardConfig.allowCustomization` in the settings global. |
 | `listViews.savedFilters` | Saved views are always available on the non-table views. |
-| `listViews.collections[slug].calendarConfig` | `cardConfig.subtitleField` — it is the field the calendar grid actually groups on. `calendarConfig` is never forwarded to the view. |
 | `quickActions.shortcut`, `quickActions.recentDocsCount` | The `commandPalette` group of the settings global. |
 | `quickActions.actions`, `quickActions.searchCollections` | No substitute today; the palette is injected without props. |
 | `fieldEnhance` sub-toggles at runtime | The plugin config values above are the ones that apply; the settings global mirrors them for display only. |

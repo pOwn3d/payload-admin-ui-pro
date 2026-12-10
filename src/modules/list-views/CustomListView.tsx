@@ -30,6 +30,12 @@ interface CustomListViewProps {
     statusField: string
     columns?: string[]
   }
+  /** Calendar config */
+  calendarConfig?: {
+    dateField: string
+    readOnly?: boolean
+    titleField?: string
+  }
 }
 
 /**
@@ -45,6 +51,7 @@ export const CustomListView: React.FC<CustomListViewProps> = ({
   defaultView,
   cardConfig,
   kanbanConfig,
+  calendarConfig,
 }) => {
   // Load cached preferences synchronously before first render
   const [initialized] = useState(() => {
@@ -158,7 +165,9 @@ export const CustomListView: React.FC<CustomListViewProps> = ({
       {mode === 'cards' && <CardListView {...viewProps} />}
       {mode === 'gallery' && <GalleryListView {...viewProps} />}
       {mode === 'kanban' && <KanbanListView {...viewProps} />}
-      {mode === 'calendar' && <CalendarListView {...viewProps} />}
+      {mode === 'calendar' && (
+        <CalendarListView {...viewProps} calendarConfig={calendarConfig} onRefresh={() => fetchDocs(page)} />
+      )}
 
       {/* Hide the default Payload table when not in table mode */}
       <style>{`

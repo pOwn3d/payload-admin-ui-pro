@@ -30,6 +30,14 @@ export interface ListViewComponentProps {
     statusField: string
     columns?: string[]
   }
+  /** Date the calendar groups on and writes to, resolved by the plugin */
+  calendarConfig?: {
+    dateField: string
+    readOnly?: boolean
+    titleField?: string
+  }
+  /** Re-fetch the documents after a view has tried to write one */
+  onRefresh?: () => void
 }
 
 /** Generic document item from Payload API */

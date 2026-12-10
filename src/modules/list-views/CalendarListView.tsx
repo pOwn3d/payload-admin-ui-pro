@@ -6,26 +6,34 @@ import { useAupT } from '../../utils/useTranslation.js'
 
 type DragState = { docId: string; fromDay: number } | null
 
+/** Payload's own timestamps: shown on the calendar, never written by it. */
+const READ_ONLY_DATE_FIELDS = ['createdAt', 'updatedAt']
+
 const DAYS_EN = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 /**
  * Calendar list view — displays documents in a monthly calendar grid.
- * Maps documents to days based on their date field (createdAt, publishedAt, or custom).
+ * Maps documents to days based on their date field. Dragging a card writes that
+ * field; without one the grid shows `createdAt` and is read-only.
  */
 export const CalendarListView: React.FC<ListViewComponentProps> = ({
   collection,
   docs,
   loading,
   cardConfig,
+  calendarConfig,
+  onRefresh,
 }) => {
   const t = useAupT()
   const today = new Date()
   const [year, setYear] = useState(today.getFullYear())
   const [month, setMonth] = useState(today.getMonth())
 
-  const dateField = cardConfig?.subtitleField || 'createdAt'
-  const titleField = cardConfig?.titleField || 'title'
+  const dateField = calendarConfig?.dateField || cardConfig?.subtitleField || 'createdAt'
+  const titleField = calendarConfig?.titleField || cardConfig?.titleField || 'title'
+  const canMove = !calendarConfig?.readOnly && !READ_ONLY_DATE_FIELDS.includes(dateField)
+  const [moveFailed, setMoveFailed] = useState(false)
   const [dragState, setDragState] = useState<DragState>(null)
   const [updating, setUpdating] = useState<string | null>(null)
 
@@ -73,21 +81,29 @@ export const CalendarListView: React.FC<ListViewComponentProps> = ({
   }, [])
 
   const handleDrop = useCallback(async (toDay: number) => {
-    if (!dragState || dragState.fromDay === toDay) { setDragState(null); return }
+    if (!canMove || !dragState || dragState.fromDay === toDay) { setDragState(null); return }
 
-    const newDate = new Date(year, month, toDay)
+    // Move the day only: the time of the existing value is part of the data.
+    const current = docs.find((d) => String(d.id) === dragState.docId)?.[dateField]
+    const newDate = typeof current === 'string' && current ? new Date(current) : new Date(year, month, 1, 12)
+    newDate.setFullYear(year, month, toDay)
     setUpdating(dragState.docId)
     setDragState(null)
+    setMoveFailed(false)
 
     try {
-      await fetch(`/api/${collection}/${dragState.docId}`, {
+      const res = await fetch(`/api/${collection}/${dragState.docId}`, {
         method: 'PATCH', credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ [dateField]: newDate.toISOString() }),
       })
-    } catch { /* silent */ }
+      if (!res.ok) setMoveFailed(true)
+    } catch {
+      setMoveFailed(true)
+    }
     setUpdating(null)
-  }, [dragState, year, month, collection, dateField])
+    onRefresh?.()
+  }, [canMove, dragState, docs, year, month, collection, dateField, onRefresh])
 
   if (loading) {
     return <div style={loadingStyle}>{t('loading')}</div>
@@ -112,6 +128,9 @@ export const CalendarListView: React.FC<ListViewComponentProps> = ({
         <button onClick={goToToday} type="button" style={todayBtnStyle}>{t('calendarToday')}</button>
         <button onClick={goToNext} type="button" style={navBtnStyle} title={t('calendarNext')}>›</button>
       </div>
+
+      {moveFailed && <div role="alert" style={errorStyle}>{t('calendarMoveFailed')}</div>}
+      {!canMove && <div style={hintStyle}>{t('calendarReadOnly')}</div>}
 
       {/* Day headers */}
       <div className="aup-calendar-grid" style={gridStyle}>
@@ -153,10 +172,11 @@ export const CalendarListView: React.FC<ListViewComponentProps> = ({
                     <a
                       key={doc.id}
                       href={`/admin/collections/${collection}/${doc.id}`}
-                      style={{ ...docPillStyle, opacity: isUpdating ? 0.4 : 1, cursor: 'grab' }}
+                      style={{ ...docPillStyle, opacity: isUpdating ? 0.4 : 1, cursor: canMove ? 'grab' : 'pointer' }}
                       title={title}
-                      draggable
-                      onDragStart={(e) => { e.stopPropagation(); cell.day != null && handleDragStart(String(doc.id), cell.day) }}
+                      draggable={canMove}
+                      onDragStart={(e) => { e.stopPropagation(); canMove && cell.day != null && handleDragStart(String(doc.id), cell.day) }}
+                      onDragEnd={() => setDragState(null)}
                     >
                       {title.length > 20 ? title.substring(0, 20) + '...' : title}
                     </a>
@@ -269,6 +289,17 @@ const docPillStyle: React.CSSProperties = {
 const moreStyle: React.CSSProperties = {
   fontSize: '10px', color: 'var(--theme-elevation-400)',
   padding: '1px 6px',
+}
+
+const errorStyle: React.CSSProperties = {
+  marginBottom: '8px', padding: '8px 12px', borderRadius: '6px',
+  border: '1px solid var(--theme-error-500)',
+  color: 'var(--theme-text)', fontSize: '13px',
+}
+
+const hintStyle: React.CSSProperties = {
+  marginBottom: '8px', fontSize: '12px',
+  color: 'var(--theme-elevation-500)',
 }
 
 const loadingStyle: React.CSSProperties = {
