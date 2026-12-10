@@ -7,10 +7,9 @@ import { AupErrorBoundary, haveResetKeysChanged, withAupErrorBoundary } from '..
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 /**
- * `react-dom` is not a dependency of this package (react is a peer, react-dom
- * is not installed), so there is no renderer to mount a tree with. The boundary
- * is a class, though: its contract is entirely in `getDerivedStateFromError`,
- * `componentDidUpdate` and `render`, all callable directly.
+ * No renderer needed here: the boundary is a class, and its contract is entirely
+ * in `getDerivedStateFromError`, `componentDidUpdate` and `render`, all callable
+ * directly.
  *
  * Each assertion below is written to FAIL against the component this replaces
  * (`utils/SafeProvider.tsx`), whose `render()` returned

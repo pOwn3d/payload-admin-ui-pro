@@ -19,7 +19,7 @@ function source(rel: string): string {
  * name (it disappears as soon as the field has content).
  *
  * The check is textual because these live inside `useEffect`-driven client
- * components and `react-dom` is not installed here — but it fails on the state
+ * components that are costly to mount one by one — but it fails on the state
  * of the tree before the fix, which is what a guard is for.
  */
 const NAMED_CONTROLS: Array<[string, string]> = [

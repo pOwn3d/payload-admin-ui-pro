@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
  * Source-level guard.
  *
  * These fetches live inside `useEffect` bodies of client components, so there is
- * no seam to assert on without pulling a DOM renderer into the test suite. The
+ * no seam to assert on without mounting each of them. The
  * defect being guarded is textual anyway: a `/api/<slug>?limit=N` on the /admin
  * load path that forgets `select[...]` pulls whole documents — a Lexical body is
  * 40-50 KB — to render a line of text.
