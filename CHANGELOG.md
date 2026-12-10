@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Editing from a list view no longer takes a published document offline.** On a collection with
+  drafts, a published document with a pending draft went back to draft, with the draft's content,
+  after a kanban or calendar drag, an inline edit or a bulk edit. The change is now saved into the
+  pending draft, the published version stays as it was, and the view says so. Setting `_status`
+  itself still publishes or unpublishes.
+
+  Documents already taken offline are not restored by this update: publish them again from their
+  edit view.
+- **Pressing Enter in an inline edit on a card no longer opens the document**, and a click elsewhere
+  on a card while the edit is saving no longer opens it.
+
+### Changed
+
+- `bulkUpdateStatus` also returns `drafted`, the number of successes saved into a pending draft.
+
 ## [0.7.3] - 2026-12-10
 
 Recommended update for every install with the `quickActions` module (on by default) or the calendar view.

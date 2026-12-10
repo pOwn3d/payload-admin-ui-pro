@@ -4,7 +4,7 @@ import React, { useCallback, useState } from 'react'
 import type { ListViewComponentProps } from './types.js'
 import { useBulkSelect } from './useBulkSelect.js'
 import { BulkActionBar } from './BulkActionBar.js'
-import { InlineEditCell } from './InlineEditCell.js'
+import { InlineEditCell, isInlineEditing } from './InlineEditCell.js'
 
 /**
  * Card list view — displays documents as visual cards.
@@ -55,7 +55,7 @@ export const CardListView: React.FC<ListViewComponentProps> = ({
     (e: React.MouseEvent, docId: string | number) => {
       // Only navigate on single click, not when clicking inline edit elements
       const target = e.target as HTMLElement
-      if (target.closest('[data-inline-edit]')) return
+      if (target.closest('[data-inline-edit]') || isInlineEditing()) return
       window.location.href = `/admin/collections/${collection}/${docId}`
     },
     [collection],

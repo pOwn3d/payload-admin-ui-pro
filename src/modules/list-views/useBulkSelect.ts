@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useState } from 'react'
+import { patchDoc } from './patchDoc.js'
 
 /**
  * Hook for managing bulk selection state in list views.
@@ -32,33 +33,27 @@ export function useBulkSelect(allIds: string[]) {
 
 /**
  * Bulk status update via Payload REST API.
+ * `drafted` counts the successes that only changed a pending draft.
  */
 export async function bulkUpdateStatus(
   collection: string,
   ids: string[],
   statusField: string,
   newStatus: string,
-): Promise<{ success: number; failed: number }> {
+): Promise<{ success: number; drafted: number; failed: number }> {
   let success = 0
+  let drafted = 0
   let failed = 0
 
   // Sequential to avoid overwhelming the server
   for (const id of ids) {
-    try {
-      const res = await fetch(`/api/${collection}/${id}`, {
-        method: 'PATCH',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [statusField]: newStatus }),
-      })
-      if (res.ok) success++
-      else failed++
-    } catch {
-      failed++
-    }
+    const outcome = await patchDoc(collection, id, { [statusField]: newStatus })
+    if (outcome === 'failed') failed++
+    else success++
+    if (outcome === 'draft') drafted++
   }
 
-  return { success, failed }
+  return { success, drafted, failed }
 }
 
 /**

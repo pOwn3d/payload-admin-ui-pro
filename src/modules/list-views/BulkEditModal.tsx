@@ -3,6 +3,7 @@
 import React, { useCallback, useRef, useState } from 'react'
 import { useAupT } from '../../utils/useTranslation.js'
 import { useDialogA11y } from '../../utils/dialogA11y.js'
+import { patchDoc } from './patchDoc.js'
 
 interface BulkEditModalProps {
   collection: string
@@ -28,10 +29,16 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
 }) => {
   const t = useAupT()
   const dialogRef = useRef<HTMLDivElement>(null)
-  useDialogA11y({ containerRef: dialogRef, open: true, onClose })
   const [fields, setFields] = useState<FieldEdit[]>([{ field: '', value: '' }])
   const [loading, setLoading] = useState(false)
-  const [result, setResult] = useState<{ success: number; failed: number } | null>(null)
+  const [result, setResult] = useState<{ success: number; drafted: number; failed: number } | null>(null)
+
+  // A draft notice keeps the dialog open: closing it then completes the action
+  const close = useCallback(() => {
+    if (result?.drafted && result.failed === 0) onComplete()
+    onClose()
+  }, [result, onComplete, onClose])
+  useDialogA11y({ containerRef: dialogRef, open: true, onClose: close })
 
   const addField = useCallback(() => {
     setFields((prev) => [...prev, { field: '', value: '' }])
@@ -51,6 +58,7 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
 
     setLoading(true)
     let success = 0
+    let drafted = 0
     let failed = 0
 
     // Build the patch body
@@ -61,24 +69,16 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
 
     // Apply to each document
     for (const id of selectedIds) {
-      try {
-        const res = await fetch(`/api/${collection}/${id}`, {
-          method: 'PATCH',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        })
-        if (res.ok) success++
-        else failed++
-      } catch {
-        failed++
-      }
+      const outcome = await patchDoc(collection, id, body)
+      if (outcome === 'failed') failed++
+      else success++
+      if (outcome === 'draft') drafted++
     }
 
-    setResult({ success, failed })
+    setResult({ success, drafted, failed })
     setLoading(false)
 
-    if (failed === 0) {
+    if (failed === 0 && drafted === 0) {
       setTimeout(() => { onComplete(); onClose() }, 1000)
     }
   }, [fields, selectedIds, collection, onComplete, onClose])
@@ -86,7 +86,7 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
   return (
     <>
       {/* Backdrop */}
-      <div style={overlayStyle} onClick={onClose} aria-hidden="true" />
+      <div style={overlayStyle} onClick={close} aria-hidden="true" />
 
       {/* Modal */}
       <div ref={dialogRef} style={modalStyle} role="dialog" aria-modal="true" aria-label={t('bulkEditTitle')}>
@@ -131,8 +131,14 @@ export const BulkEditModal: React.FC<BulkEditModalProps> = ({
           </div>
         )}
 
+        {!!result?.drafted && (
+          <div role="status" style={draftNoticeStyle}>
+            {t('bulkSavedAsDraft', { count: String(result.drafted) })}
+          </div>
+        )}
+
         <div style={actionsStyle}>
-          <button onClick={onClose} type="button" style={cancelBtnStyle}>{t('close')}</button>
+          <button onClick={close} type="button" style={cancelBtnStyle}>{t('close')}</button>
           <button
             onClick={handleApply}
             type="button"
@@ -203,6 +209,12 @@ const addFieldBtnStyle: React.CSSProperties = {
 const resultStyle: React.CSSProperties = {
   padding: '10px 14px', borderRadius: '8px',
   fontSize: '13px', fontWeight: 600, marginBottom: '12px',
+}
+
+const draftNoticeStyle: React.CSSProperties = {
+  ...resultStyle,
+  border: '1px solid var(--theme-warning-500)',
+  color: 'var(--theme-text)',
 }
 
 const actionsStyle: React.CSSProperties = {

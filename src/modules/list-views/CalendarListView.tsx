@@ -3,6 +3,7 @@
 import React, { useCallback, useMemo, useState } from 'react'
 import type { ListViewComponentProps } from './types.js'
 import { useAupT } from '../../utils/useTranslation.js'
+import { patchDoc, type PatchOutcome } from './patchDoc.js'
 
 type DragState = { docId: string; fromDay: number } | null
 
@@ -33,7 +34,7 @@ export const CalendarListView: React.FC<ListViewComponentProps> = ({
   const dateField = calendarConfig?.dateField || cardConfig?.subtitleField || 'createdAt'
   const titleField = calendarConfig?.titleField || cardConfig?.titleField || 'title'
   const canMove = !calendarConfig?.readOnly && !READ_ONLY_DATE_FIELDS.includes(dateField)
-  const [moveFailed, setMoveFailed] = useState(false)
+  const [outcome, setOutcome] = useState<PatchOutcome | null>(null)
   const [dragState, setDragState] = useState<DragState>(null)
   const [updating, setUpdating] = useState<string | null>(null)
 
@@ -89,18 +90,9 @@ export const CalendarListView: React.FC<ListViewComponentProps> = ({
     newDate.setFullYear(year, month, toDay)
     setUpdating(dragState.docId)
     setDragState(null)
-    setMoveFailed(false)
+    setOutcome(null)
 
-    try {
-      const res = await fetch(`/api/${collection}/${dragState.docId}`, {
-        method: 'PATCH', credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [dateField]: newDate.toISOString() }),
-      })
-      if (!res.ok) setMoveFailed(true)
-    } catch {
-      setMoveFailed(true)
-    }
+    setOutcome(await patchDoc(collection, dragState.docId, { [dateField]: newDate.toISOString() }))
     setUpdating(null)
     onRefresh?.()
   }, [canMove, dragState, docs, year, month, collection, dateField, onRefresh])
@@ -129,7 +121,8 @@ export const CalendarListView: React.FC<ListViewComponentProps> = ({
         <button onClick={goToNext} type="button" style={navBtnStyle} title={t('calendarNext')}>›</button>
       </div>
 
-      {moveFailed && <div role="alert" style={errorStyle}>{t('calendarMoveFailed')}</div>}
+      {outcome === 'failed' && <div role="alert" style={errorStyle}>{t('calendarMoveFailed')}</div>}
+      {outcome === 'draft' && <div role="status" style={noticeStyle}>{t('savedAsDraft')}</div>}
       {!canMove && <div style={hintStyle}>{t('calendarReadOnly')}</div>}
 
       {/* Day headers */}
@@ -295,6 +288,11 @@ const errorStyle: React.CSSProperties = {
   marginBottom: '8px', padding: '8px 12px', borderRadius: '6px',
   border: '1px solid var(--theme-error-500)',
   color: 'var(--theme-text)', fontSize: '13px',
+}
+
+const noticeStyle: React.CSSProperties = {
+  ...errorStyle,
+  border: '1px solid var(--theme-warning-500)',
 }
 
 const hintStyle: React.CSSProperties = {

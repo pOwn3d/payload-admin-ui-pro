@@ -176,6 +176,19 @@ bulk-edit modal, in the cards view **only** — gallery, kanban and calendar hav
 `useBulkSelect`, `BulkActionBar` and `BulkEditModal` are exported from `./client` if you want to
 wire them elsewhere.
 
+**Collections with drafts.** The list views show published documents. When a published document has
+a pending draft, a kanban or calendar drag, an inline edit or a bulk edit is saved **into that
+draft**: the published version does not change, the view says so, and the card keeps its published
+values until you publish. Setting `_status` itself (a kanban on `_status`, or the cards' status
+badge and bulk status menu when `cardConfig.statusField` is `_status`, the default) is a publication
+or unpublication and is applied as such: publishing puts the pending draft online. With a custom
+status field, those controls save into the draft like any other edit.
+Because the views show published values, typing the published value again is not seen as a change
+and leaves the draft as it is: undo a draft change from the document's edit view.
+This relies on the account being able to read drafts: for an account that may update documents but
+only reads published ones (a `read` access rule on `_status`), the pending draft cannot be seen, and
+an edit from a list view still puts the document back to draft with the draft's content.
+
 ### Command Palette
 
 `⌘K` / `Ctrl+K`. Indexes collections, globals, a create shortcut per collection, the dashboard and
