@@ -247,7 +247,6 @@ and `payload-support`.
 | `⌘K` | Command palette |
 | `⌘/` | Shortcuts help dialog |
 | `⌘E` | Toggle sidebar |
-| `⌘S` | Save document |
 
 ## Configuration
 

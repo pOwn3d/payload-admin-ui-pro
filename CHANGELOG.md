@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.7.3] - 2026-12-10
+
+Recommended update for every install with the `quickActions` module (on by default). Nothing to migrate.
+
+### Fixed
+
+- **⌘S / Ctrl+S is handled by Payload alone again.** The plugin bound the same shortcut and clicked
+  a form button of its own choosing, which is not always the one that saves: on a collection with
+  drafts and autosave it could publish the document. The binding and its line in the help dialog
+  and the README are gone. Payload's native save shortcut applies.
+
 ## [0.7.2] - 2026-09-29
 
 Documentation release. No code change: nothing to migrate.
