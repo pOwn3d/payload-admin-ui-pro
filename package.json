@@ -1,6 +1,6 @@
 {
   "name": "@consilioweb/payload-admin-ui-pro",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "packageManager": "pnpm@11.25.0",
   "description": "Payload CMS 3 plugin — professional admin UI with 8 themes, dashboard builder, calendar/kanban/gallery views, command palette, notifications, keyboard shortcuts, collaboration presence, field enhancements, and activity audit trail",
   "type": "module",
@@ -96,9 +96,11 @@
     "@payloadcms/ui": "^3.88.0",
     "@playwright/test": "^1.63.0",
     "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.7",
     "jsdom": "^26.1.0",
     "next": "^15.5.25",
     "payload": "^3.88.0",
+    "react-dom": "19.2.8",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7"
