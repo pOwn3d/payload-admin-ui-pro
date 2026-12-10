@@ -1,4 +1,4 @@
-import type { CollectionConfig, Config } from 'payload'
+import type { CollectionConfig, Config, Field } from 'payload'
 import type { ListViewsModuleConfig, AdminUiProConfig, CollectionViewConfig } from '../../types.js'
 import type { ViewMode } from './types.js'
 
@@ -43,6 +43,10 @@ export function listViewsModule(
 
       if (!viewConfig || viewConfig.views.length <= 1) return col
 
+      const calendarConfig = viewConfig.views.includes('calendar')
+        ? resolveCalendarConfig(col, viewConfig)
+        : undefined
+
       // Inject the CustomListView into beforeListTable
       const modifiedCol = { ...col }
       modifiedCol.admin = { ...modifiedCol.admin }
@@ -56,6 +60,7 @@ export function listViewsModule(
           defaultView: viewConfig.defaultView || viewConfig.views[0],
           cardConfig: viewConfig.cardConfig,
           kanbanConfig: viewConfig.kanbanConfig,
+          calendarConfig,
         },
       }
 
@@ -65,6 +70,7 @@ export function listViewsModule(
         defaultView: viewConfig.defaultView || viewConfig.views[0],
         cardConfig: viewConfig.cardConfig,
         kanbanConfig: viewConfig.kanbanConfig,
+        calendarConfig,
       }
 
       // Register the list view component replacement
@@ -97,6 +103,67 @@ export function listViewsModule(
   }
 }
 
+/** Date fields the calendar must never pick on its own. */
+const SYSTEM_DATE_FIELDS = ['updatedAt', 'createdAt', 'lockUntil', 'resetPasswordExpiration']
+
+type DataField = { field: Field & { name: string }; editable: boolean }
+
+/** Whether the admin form would not let a user change this field. */
+function isLocked(field: Field): boolean {
+  const { admin, hidden, virtual } = field as {
+    admin?: { disabled?: boolean; hidden?: boolean; readOnly?: boolean }
+    hidden?: boolean
+    virtual?: boolean | string
+  }
+  return !!(admin?.disabled || admin?.hidden || admin?.readOnly || hidden || virtual)
+}
+
+/**
+ * The fields stored at the top level of a document, looking through the containers
+ * that do not nest data. A locked container locks its children.
+ */
+function dataFields(fields: Field[], editable = true): DataField[] {
+  return fields.flatMap((field): DataField[] => {
+    const open = editable && !isLocked(field)
+    if ('name' in field) return [{ field, editable: open }]
+    const children =
+      field.type === 'tabs'
+        ? field.tabs.flatMap((tab) => ('name' in tab ? [] : tab.fields))
+        : 'fields' in field
+          ? field.fields
+          : []
+    return dataFields(children, open)
+  })
+}
+
+function isContentDateField({ field }: DataField): boolean {
+  return field.type === 'date' && !SYSTEM_DATE_FIELDS.includes(field.name)
+}
+
+/**
+ * The date field the calendar groups on and writes to: `calendarConfig.dateField`,
+ * else `cardConfig.subtitleField`, else the first editable content date field. A
+ * named field known not to be a date is skipped; a named date that is locked is
+ * shown read-only. `createdAt` means read-only.
+ */
+function resolveCalendarConfig(collection: CollectionConfig, viewConfig: CollectionViewConfig) {
+  const { calendarConfig, cardConfig } = viewConfig
+  const fields = dataFields(collection.fields || [])
+  const find = (name: string) => fields.find(({ field }) => field.name === name)
+
+  // A field this module cannot see (nested, or added by a later plugin) is trusted.
+  const declared = [calendarConfig?.dateField, cardConfig?.subtitleField].find(
+    (name) => name && (find(name)?.field.type ?? 'date') === 'date',
+  )
+  const detected = fields.find((f) => f.editable && isContentDateField(f))?.field.name
+
+  return {
+    ...calendarConfig,
+    dateField: declared || detected || 'createdAt',
+    readOnly: declared ? find(declared)?.editable === false : false,
+  }
+}
+
 /**
  * Auto-detect appropriate view modes based on collection fields.
  */
@@ -112,7 +179,6 @@ function autoDetectViews(collection: CollectionConfig): CollectionViewConfig | u
   let hasImageField = false
   let statusField: string | undefined
   let titleField: string | undefined
-  let dateField: string | undefined
 
   for (const field of fields) {
     if (!('name' in field)) continue
@@ -130,11 +196,6 @@ function autoDetectViews(collection: CollectionConfig): CollectionViewConfig | u
     // Title detection (first text field that looks like a title)
     if (!titleField && field.type === 'text' && (field.name === 'title' || field.name === 'name' || field.name === 'subject')) {
       titleField = field.name
-    }
-
-    // Date detection — only meaningful content dates, not system timestamps
-    if (!dateField && field.type === 'date' && !['updatedAt', 'createdAt', 'lockUntil', 'resetPasswordExpiration'].includes(field.name)) {
-      dateField = field.name
     }
   }
 
@@ -162,7 +223,7 @@ function autoDetectViews(collection: CollectionConfig): CollectionViewConfig | u
   }
 
   // Collections with explicit date fields → calendar (skip uploads — makes no sense)
-  if (dateField && !isUpload) {
+  if (dataFields(fields).some(isContentDateField) && !isUpload) {
     views.push('calendar')
   }
 

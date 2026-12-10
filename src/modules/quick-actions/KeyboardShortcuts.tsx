@@ -18,8 +18,8 @@ interface ShortcutDef {
  * Shortcuts:
  * - ⌘/ → show shortcut help
  * - ⌘E → toggle sidebar
- * - ⌘S → save (triggers Payload's save button)
- * - ⌘G → go to collections (focuses search)
+ *
+ * ⌘S / Ctrl+S is deliberately absent: Payload binds it itself.
  */
 export const KeyboardShortcuts: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const t = useAupT()
@@ -43,14 +43,6 @@ export const KeyboardShortcuts: React.FC<{ children: React.ReactNode }> = ({ chi
         toggler?.click()
       },
     },
-    {
-      key: 's', mod: true,
-      label: 'Save document',
-      action: () => {
-        const saveBtn = document.querySelector<HTMLButtonElement>('.form-submit .btn, button[type="submit"]')
-        saveBtn?.click()
-      },
-    },
   ]
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
@@ -63,10 +55,7 @@ export const KeyboardShortcuts: React.FC<{ children: React.ReactNode }> = ({ chi
 
       // Don't intercept when typing in inputs
       const target = e.target as HTMLElement
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
-        // Allow ⌘S even in inputs
-        if (s.key !== 's') continue
-      }
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) continue
 
       e.preventDefault()
       s.action()

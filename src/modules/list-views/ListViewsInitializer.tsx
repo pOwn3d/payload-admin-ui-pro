@@ -19,6 +19,11 @@ interface ListViewsConfig {
       statusField: string
       columns?: string[]
     }
+    calendarConfig?: {
+      dateField: string
+      readOnly?: boolean
+      titleField?: string
+    }
   }
 }
 

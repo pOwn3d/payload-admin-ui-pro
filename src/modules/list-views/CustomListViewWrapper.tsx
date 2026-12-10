@@ -67,6 +67,7 @@ const CustomListViewWrapperInner: React.FC = () => {
       defaultView={config.defaultView}
       cardConfig={config.cardConfig}
       kanbanConfig={config.kanbanConfig}
+      calendarConfig={config.calendarConfig}
     />
   )
 }
@@ -85,6 +86,11 @@ interface ListViewConfigEntry {
   kanbanConfig?: {
     statusField: string
     columns?: string[]
+  }
+  calendarConfig?: {
+    dateField: string
+    readOnly?: boolean
+    titleField?: string
   }
 }
 
