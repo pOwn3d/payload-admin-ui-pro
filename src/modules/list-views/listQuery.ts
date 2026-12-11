@@ -81,14 +81,27 @@ export function readPath(doc: Record<string, unknown>, path: string): unknown {
   return path.split('.').reduce<unknown>((value, key) => (value as Record<string, unknown> | undefined)?.[key], doc)
 }
 
+/** A selected field is `true`; a group holds the fields selected inside it. */
+type SelectTree = Map<string, SelectTree | true>
+
+// `fromEntries` only creates own properties, whatever the field is called.
+const toSelect = (tree: SelectTree): Record<string, unknown> =>
+  Object.fromEntries([...tree].map(([key, node]) => [key, node === true ? true : toSelect(node)]))
+
 /** `{ 'meta.date': true }` as the nested object `select` expects. */
 export function selectOf(paths: string[]): Record<string, unknown> {
-  const select: Record<string, any> = {}
-  for (const path of paths) {
+  const tree: SelectTree = new Map()
+  paths: for (const path of paths) {
     const keys = path.split('.')
-    let node = select
-    for (const key of keys.slice(0, -1)) node = node[key] ??= {}
-    node[keys.at(-1)!] = true
+    let node = tree
+    for (const key of keys.slice(0, -1)) {
+      const child = node.get(key) ?? new Map()
+      // The whole group is already selected.
+      if (child === true) continue paths
+      node.set(key, child)
+      node = child
+    }
+    node.set(keys.at(-1)!, true)
   }
-  return select
+  return toSelect(tree)
 }

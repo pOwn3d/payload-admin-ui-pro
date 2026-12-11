@@ -140,7 +140,7 @@ export default defineConfig([
       'src/utils/validationLimits.ts',
     ],
     onSuccess: async () => {
-      const { readdirSync, readFileSync, writeFileSync, statSync } = await import('fs')
+      const { readdirSync, readFileSync, writeFileSync } = await import('fs')
       const { join } = await import('path')
 
       // RSC files that must NOT get "use client" — they are server components
@@ -154,9 +154,10 @@ export default defineConfig([
 
       function addUseClient(dir: string) {
         try {
-          for (const file of readdirSync(dir)) {
+          for (const entry of readdirSync(dir, { withFileTypes: true })) {
+            const file = entry.name
             const path = join(dir, file)
-            if (statSync(path).isDirectory()) { addUseClient(path); continue }
+            if (entry.isDirectory()) { addUseClient(path); continue }
             if (!file.endsWith('.js')) continue
             if (RSC_FILES.has(file)) continue // Skip RSC files
             const content = readFileSync(path, 'utf-8')

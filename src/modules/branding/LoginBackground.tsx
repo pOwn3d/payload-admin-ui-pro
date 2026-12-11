@@ -389,15 +389,20 @@ function isGradient(value: string): boolean {
  * declaration it is interpolated into.
  */
 export function sanitizeCSS(value: string): string {
-  const out = value
-    .replace(/[{}]/g, '') // Remove braces that could break out of CSS rules
-    .replace(/<\/?script/gi, '') // Remove script tags
-    .replace(/<\/?style/gi, '') // Remove style tags
-    .replace(/expression\s*\(/gi, '') // Remove IE expression()
-    .replace(/javascript\s*:/gi, '') // Remove javascript: protocol
-    .replace(/@import/gi, '') // Remove CSS imports
+  let out = value
+  let previous: string
+  // Repeated until nothing changes: a removal can join what surrounded it.
+  do {
+    previous = out
+    out = out
+      .replace(/[<{}]/g, '') // No brace to leave the rule, no `<` to leave the <style> element
+      .replace(/expression\s*\(/gi, '') // Remove IE expression()
+      .replace(/javascript\s*:/gi, '') // Remove javascript: protocol
+      .replace(/@import/gi, '') // Remove CSS imports
+    if (!isSafeDataImageUri(out)) out = out.replace(/;/g, '')
+  } while (out !== previous)
 
-  return isSafeDataImageUri(out) ? out : out.replace(/;/g, '')
+  return out
 }
 
 
