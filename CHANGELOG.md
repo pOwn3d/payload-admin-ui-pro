@@ -48,6 +48,11 @@ migration. The plugin config is unchanged.
   one document share one entry for 10 minutes, and the notification rules fire once for it.
 - **Leaving a document removes you from its presence list**, including when the tab is closed; the
   departure used to count as a new heartbeat.
+- **Kanban and calendar show more than 20 documents.** The calendar loads the month on screen, the
+  kanban each status column with its total and **Load more**, with the columns taken from the options
+  of the status field. `+N` on a calendar day now unfolds it.
+- **The alternative list views and the CSV export follow the search, filters and sort of the list**,
+  and the search and filter controls are no longer hidden.
 - **Retention (days)** set in the panel is used by the scheduled purge and the cleanup endpoint, and
   its description no longer promises an automatic deletion when no purge is scheduled.
 - **Track changed field names**, unchecked, records no field name. `activity.trackFields` is now read

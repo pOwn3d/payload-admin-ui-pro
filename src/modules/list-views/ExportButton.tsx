@@ -2,6 +2,7 @@
 
 import React, { useCallback, useState } from 'react'
 import { useAupT } from '../../utils/useTranslation.js'
+import { toSearchParams, type Where } from './listQuery.js'
 
 /**
  * Characters that make a spreadsheet read a cell as a formula rather than text.
@@ -50,13 +51,15 @@ export function escapeCsvCell(val: unknown): string {
 interface ExportButtonProps {
   collection: string
   totalDocs: number
+  where?: Where
+  sort?: string
 }
 
 /**
  * Export button for list views — downloads all filtered documents as CSV.
  * Fetches ALL docs (paginated) then generates CSV client-side.
  */
-export const ExportButton: React.FC<ExportButtonProps> = ({ collection, totalDocs }) => {
+export const ExportButton: React.FC<ExportButtonProps> = ({ collection, totalDocs, where, sort }) => {
   const t = useAupT()
   const [exporting, setExporting] = useState(false)
 
@@ -67,7 +70,7 @@ export const ExportButton: React.FC<ExportButtonProps> = ({ collection, totalDoc
     try {
       // Fetch all docs (paginated, max 500)
       const limit = 100
-      const pages = Math.min(Math.ceil(totalDocs / limit), 5) // Cap at 500 docs
+      const pages = 5 // Cap at 500 docs
       const allDocs: Record<string, unknown>[] = []
 
       for (let page = 1; page <= pages; page++) {
@@ -83,12 +86,14 @@ export const ExportButton: React.FC<ExportButtonProps> = ({ collection, totalDoc
         // every field it failed to guess would silently vanish from the export —
         // a truncated export that looks complete is worse than a heavier fetch.
         // `depth=0` already keeps relationships from being populated, and the
-        // page count is capped at 5 just below.
-        const url = `/api/${collection}?limit=${limit}&page=${page}&depth=0&sort=-updatedAt`
+        // page count is capped at 5 just above.
+        const query = toSearchParams({ limit, page, depth: 0, sort: sort || '-updatedAt', where })
+        const url = `/api/${collection}?${query}`
         const res = await fetch(url, { credentials: 'include' })
         if (!res.ok) break
         const data = await res.json()
         if (data.docs) allDocs.push(...data.docs)
+        if (!data.hasNextPage) break
       }
 
       if (allDocs.length === 0) return
@@ -125,7 +130,7 @@ export const ExportButton: React.FC<ExportButtonProps> = ({ collection, totalDoc
     } finally {
       setExporting(false)
     }
-  }, [collection, totalDocs, exporting])
+  }, [collection, totalDocs, exporting, where, sort])
 
   return (
     <button

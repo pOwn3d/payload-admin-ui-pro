@@ -17,6 +17,9 @@ export const KanbanListView: React.FC<ListViewComponentProps> = ({
   docs,
   loading,
   kanbanConfig,
+  columnInfo,
+  onLoadMore,
+  onRefresh,
 }) => {
   const t = useAupT()
   const statusField = kanbanConfig?.statusField || '_status'
@@ -50,7 +53,8 @@ export const KanbanListView: React.FC<ListViewComponentProps> = ({
       const currentDraggedId = draggedId // Capture before state change
 
       const doc = items.find((d) => d.id === currentDraggedId)
-      if (!doc || String(doc[statusField]) === targetColumn) {
+      // "unknown" stands for an empty value: nothing can be moved into it.
+      if (!doc || targetColumn === 'unknown' || String(doc[statusField]) === targetColumn) {
         setDraggedId(null)
         return
       }
@@ -73,8 +77,9 @@ export const KanbanListView: React.FC<ListViewComponentProps> = ({
       }
       setSavedToDraft(outcome === 'draft')
       setUpdating(null)
+      onRefresh?.()
     },
-    [draggedId, items, collection, statusField],
+    [draggedId, items, collection, statusField, onRefresh],
   )
 
   const handleInlineTitleSaved = useCallback(
@@ -106,8 +111,13 @@ export const KanbanListView: React.FC<ListViewComponentProps> = ({
     <>
       {savedToDraft && <div role="status" style={noticeStyle}>{t('savedAsDraft')}</div>}
     <div className="aup-kanban-board" style={boardStyle}>
-      {columns.map((column) => {
+      {[...grouped.keys()].map((column) => {
         const columnDocs = grouped.get(column) || []
+        // A configured column has its own total; the others share one request.
+        const own = columnInfo?.[column]
+        const loaded = docs.filter((d) => String(d[statusField] ?? 'unknown') === column).length
+        const total = columnDocs.length + (own ? own.total - loaded : 0)
+        const more = own ? own.more : columnInfo?.__others?.more && !columns.includes(column)
 
         return (
           <div
@@ -120,7 +130,7 @@ export const KanbanListView: React.FC<ListViewComponentProps> = ({
             {/* Column header */}
             <div style={columnHeaderStyle}>
               <span style={columnTitleStyle}>{formatColumn(column)}</span>
-              <span style={countBadgeStyle}>{columnDocs.length}</span>
+              <span style={countBadgeStyle}>{total}</span>
             </div>
 
             {/* Cards */}
@@ -177,6 +187,12 @@ export const KanbanListView: React.FC<ListViewComponentProps> = ({
 
               {columnDocs.length === 0 && (
                 <div style={emptyColumnStyle}>No items</div>
+              )}
+
+              {more && (
+                <button type="button" style={moreButtonStyle} onClick={() => onLoadMore?.(column)}>
+                  {t('loadMore')}
+                </button>
               )}
             </div>
           </div>
@@ -238,6 +254,16 @@ const noticeStyle: React.CSSProperties = {
   border: '1px solid var(--theme-warning-500)',
   color: 'var(--theme-text)',
   fontSize: '13px',
+}
+
+const moreButtonStyle: React.CSSProperties = {
+  padding: '8px',
+  borderRadius: '6px',
+  border: '1px solid var(--theme-elevation-200)',
+  background: 'var(--theme-elevation-0)',
+  color: 'var(--theme-text)',
+  fontSize: '12px',
+  cursor: 'pointer',
 }
 
 const boardStyle: React.CSSProperties = {

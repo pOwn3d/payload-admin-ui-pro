@@ -47,6 +47,10 @@ export function listViewsModule(
         ? resolveCalendarConfig(col, viewConfig)
         : undefined
 
+      const kanbanConfig = viewConfig.views.includes('kanban')
+        ? resolveKanbanConfig(col, viewConfig)
+        : viewConfig.kanbanConfig
+
       // Inject the CustomListView into beforeListTable
       const modifiedCol = { ...col }
       modifiedCol.admin = { ...modifiedCol.admin }
@@ -59,7 +63,7 @@ export function listViewsModule(
           availableViews: viewConfig.views,
           defaultView: viewConfig.defaultView || viewConfig.views[0],
           cardConfig: viewConfig.cardConfig,
-          kanbanConfig: viewConfig.kanbanConfig,
+          kanbanConfig,
           calendarConfig,
         },
       }
@@ -69,7 +73,7 @@ export function listViewsModule(
         availableViews: viewConfig.views,
         defaultView: viewConfig.defaultView || viewConfig.views[0],
         cardConfig: viewConfig.cardConfig,
-        kanbanConfig: viewConfig.kanbanConfig,
+        kanbanConfig,
         calendarConfig,
       }
 
@@ -162,6 +166,23 @@ function resolveCalendarConfig(collection: CollectionConfig, viewConfig: Collect
     dateField: declared || detected || 'createdAt',
     readOnly: declared ? find(declared)?.editable === false : false,
   }
+}
+
+/**
+ * The kanban's status field and its columns: `kanbanConfig.columns`, else the
+ * options of the field, so that an empty column is still there to drop onto.
+ */
+function resolveKanbanConfig(collection: CollectionConfig, viewConfig: CollectionViewConfig) {
+  const statusField = viewConfig.kanbanConfig?.statusField || '_status'
+  const field = dataFields(collection.fields || []).find((f) => f.field.name === statusField)?.field
+  const options =
+    field && 'options' in field
+      ? field.options.map((option) => (typeof option === 'string' ? option : option.value))
+      : statusField === '_status'
+        ? ['draft', 'published']
+        : undefined
+
+  return { statusField, columns: viewConfig.kanbanConfig?.columns || options }
 }
 
 /**

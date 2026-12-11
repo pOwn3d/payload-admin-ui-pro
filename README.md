@@ -153,6 +153,16 @@ entry that has no matching built-in widget (the slot renders nothing), and it do
 A collection is only touched when auto-detection (or your explicit `listViews.collections` entry)
 yields more than the table view. The chosen mode is remembered per collection in `localStorage`.
 
+Every view follows the **search, filters and sort of the list**, whose controls stay above it; without
+a sort, the newest change comes first. How much each one loads:
+
+- **cards and gallery** — 20 documents per page;
+- **kanban** — one column per option of the status field (or per `kanbanConfig.columns`), each with
+  its total, 20 cards at a time with **Load more**. Documents with an empty or other value get a
+  column of their own;
+- **calendar** — the month on screen, up to 1,000 documents (it says so beyond that); `+N` on a day
+  unfolds the rest. A document without the date appears on the day it was created.
+
 The calendar groups on, and writes to, one date field: `calendarConfig.dateField`, else
 `cardConfig.subtitleField`, else the first editable content `date` field stored at the top level of
 the document (rows, collapsibles, unnamed tabs and unnamed groups are looked through; named groups
@@ -165,9 +175,9 @@ reloads.
 
 The non-table views add a toolbar with **saved views** (name the current query, view mode and
 columns; stored in Payload preferences, so they follow the user across browsers) and a **CSV
-export**. The export re-fetches from the collection's REST endpoint sorted by `-updatedAt`: it is
-capped at 500 documents, keeps scalar fields only, and does **not** carry over the list's active
-filters. Cells starting with `=`, `+`, `-`, `@`, a tab or a carriage return are prefixed with an
+export**. The export re-fetches from the collection's REST endpoint with the search, filters and sort
+of the list (not just the page, column or month on screen): it is capped at 500 documents and keeps
+scalar fields only. Cells starting with `=`, `+`, `-`, `@`, a tab or a carriage return are prefixed with an
 apostrophe so a spreadsheet reads them as text — a value stored through a public form must not
 become a formula in the exporting administrator's Excel.
 

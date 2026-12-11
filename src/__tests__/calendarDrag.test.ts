@@ -248,3 +248,15 @@ describe('calendar drag and drop', () => {
     expect(dayOfCard()).toBe('12')
   })
 })
+
+describe('a date nested in a group', () => {
+  it('places the card on that date and does not offer to move it', async () => {
+    doc = { ...doc, meta: { date: at(18) } }
+    await mount([TITLE, { name: 'meta', type: 'group', fields: [{ name: 'date', type: 'date' }] }], {
+      views: ['table', 'calendar'],
+      calendarConfig: { dateField: 'meta.date' },
+    })
+    expect(dayOfCard()).toBe('18')
+    expect(card().getAttribute('draggable')).toBe('false')
+  })
+})

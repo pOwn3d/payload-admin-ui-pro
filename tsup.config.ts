@@ -124,6 +124,7 @@ export default defineConfig([
       'src/modules/list-views/BulkEditModal.tsx',
       'src/modules/list-views/InlineEditCell.tsx',
       'src/modules/list-views/patchDoc.ts',
+      'src/modules/list-views/listQuery.ts',
       'src/modules/branding/PluginsHub.tsx',
       'src/modules/activity/ActivityAnalytics.tsx',
       'src/styles/tokens.ts',
