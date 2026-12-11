@@ -130,7 +130,8 @@ current theme as JSON and imports a pasted one, validated against the preset sch
 ### Dashboard
 
 Replaces Payload's default dashboard view. Widgets are dragged, dropped and resized with
-`@dnd-kit`; the layout is persisted per user in the `dashboard-preferences` collection.
+`@dnd-kit`; the layout is persisted per user in the `dashboard-preferences` collection. A widget spans
+up to 12 columns and 8 rows; a change the server refuses or never receives is reported above the grid.
 
 Built-in widgets: `stats` (collection counts), `quick-actions`, `recent-activity`,
 `collection-overview`, `welcome`, `bookmarks`, `notes`, `chart` (documents created over the last 30 days, SVG only) and
@@ -231,6 +232,9 @@ the recent documents; `0` lists none.
 
 Applies to collections and globals, recursing into `group`, `array`, `row` and `collapsible`
 fields. Tabs are not traversed. Collections marked `admin.hidden` are skipped.
+
+The toggle, badge and rating controls follow `readOnly` (including field access) and the disabled
+state of the form. A field that already declares its own `admin.components.Field` or `Cell` keeps it.
 
 ### Branding
 
@@ -680,7 +684,7 @@ authenticated account, and `unique: true` made the planted row *the* row the vic
 reads. The fix closes that door. It does not clean up what came through it.
 
 ```bash
-# read-only report; exits 2 if anything is wrong
+# read-only report; exits 2 if it finds orphan rows
 npx aup-audit-preferences
 
 # delete the orphan rows
@@ -697,7 +701,9 @@ alike. It reports two things:
   Reported only, **never** deleted: on any host with two auth collections most of these are
   perfectly legitimate, and deleting them would destroy real layouts.
 
-`--json` gives machine-readable output, `--slug=` targets a custom slug.
+`--json` gives machine-readable output, `--slug=` targets a custom slug. The exit code is `0` when
+there is no orphan left, `2` when a read-only run finds some, and `1` or more when the audit could not
+run: nothing is deleted if the admin accounts cannot be read.
 
 ## Uninstall
 

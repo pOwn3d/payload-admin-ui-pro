@@ -4,6 +4,7 @@ import React from 'react'
 // @ts-ignore — @payloadcms/ui is a peer dependency
 import { useField } from '@payloadcms/ui'
 import { withAupErrorBoundary } from '../../utils/ErrorBoundary.js'
+import { imageUrlOf, relatedRefs, useRelatedDoc, type DocRef } from './relatedDocs.js'
 
 /**
  * Image preview field — shows a large inline preview for upload/relationship fields
@@ -11,12 +12,30 @@ import { withAupErrorBoundary } from '../../utils/ErrorBoundary.js'
  */
 const ImagePreviewFieldInner: React.FC<{
   path: string
-  field: { label?: string | Record<string, string> }
-}> = ({ path }) => {
-  const { value } = useField<string | { url?: string; filename?: string } | null>({ path })
+  field: { relationTo?: string | string[] }
+}> = ({ path, field }) => {
+  const { value } = useField<unknown>({ path })
 
-  const url = resolveUrl(value)
-  if (!url || !isImage(url)) return null
+  // Without `relationTo` the value is the address of the image itself.
+  if (!field?.relationTo) return <Preview doc={value} />
+
+  // The form state holds ids, never documents: each one has to be loaded.
+  return (
+    <>
+      {relatedRefs(value, field.relationTo).map(({ collection, id }) => (
+        <RelatedPreview key={`${collection}:${id}`} collection={collection} id={id} />
+      ))}
+    </>
+  )
+}
+
+const RelatedPreview: React.FC<DocRef> = ({ collection, id }) => (
+  <Preview doc={useRelatedDoc(collection, id)} />
+)
+
+const Preview: React.FC<{ doc: unknown }> = ({ doc }) => {
+  const url = imageUrlOf(doc)
+  if (!url) return null
 
   return (
     <div style={containerStyle}>
@@ -28,25 +47,6 @@ const ImagePreviewFieldInner: React.FC<{
       />
     </div>
   )
-}
-
-function resolveUrl(value: unknown): string | null {
-  if (!value) return null
-  if (typeof value === 'string') {
-    if (value.startsWith('/') || value.startsWith('http')) return value
-    return null
-  }
-  if (typeof value === 'object') {
-    const obj = value as Record<string, unknown>
-    if (typeof obj.url === 'string') return obj.url
-    if (typeof obj.filename === 'string') return `/media/${obj.filename}`
-  }
-  return null
-}
-
-function isImage(url: string): boolean {
-  const ext = url.split('.').pop()?.toLowerCase().split('?')[0] || ''
-  return ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'avif'].includes(ext)
 }
 
 const containerStyle: React.CSSProperties = {

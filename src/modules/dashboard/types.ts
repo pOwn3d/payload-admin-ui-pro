@@ -5,7 +5,7 @@ export interface WidgetInstance {
   x: number       // grid column (0-based, out of 12)
   y: number       // grid row
   w: number       // width in columns (1-12)
-  h: number       // height in rows (1-6)
+  h: number       // height in rows (1-8)
 }
 
 /** Full dashboard layout stored per-user */
@@ -22,7 +22,7 @@ export interface WidgetProps {
   slug: string
   /** Grid width (1-12) */
   width: number
-  /** Grid height (1-6) */
+  /** Grid height (1-8) */
   height: number
 }
 

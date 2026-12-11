@@ -17,6 +17,9 @@
  */
 export const VALIDATION_LIMITS = {
   maxWidgets: 20,
+  /** Dashboard grid: columns, and the tallest a widget may be, in rows. */
+  maxWidgetWidth: 12,
+  maxWidgetHeight: 8,
   maxWidgetTitleLength: 100,
   maxLayoutSize: 50_000,
   maxUrlLength: 2048,

@@ -92,6 +92,7 @@
     "node": ">=20.9.0"
   },
   "devDependencies": {
+    "@payloadcms/db-sqlite": "3.95.0",
     "@payloadcms/next": "3.95.0",
     "@payloadcms/translations": "3.95.0",
     "@payloadcms/ui": "3.95.0",

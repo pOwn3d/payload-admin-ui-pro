@@ -99,6 +99,7 @@ export default defineConfig([
       'src/modules/field-enhance/ImagePreviewField.tsx',
       'src/modules/field-enhance/RatingField.tsx',
       'src/modules/field-enhance/RelationCardField.tsx',
+      'src/modules/field-enhance/relatedDocs.ts',
       'src/modules/branding/SettingsReloader.tsx',
       'src/modules/branding/ThemePreview.tsx',
       'src/modules/activity/ActivityFeedWidget.tsx',

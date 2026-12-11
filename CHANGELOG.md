@@ -79,6 +79,17 @@ migration. The plugin config is unchanged.
   edit view.
 - **Pressing Enter in an inline edit on a card no longer opens the document**, and a click elsewhere
   on a card while the edit is saving no longer opens it.
+- **A widget 7 or 8 rows tall no longer blocks the saving of the dashboard.** The screen and the
+  server share the same bounds, and a change that is refused or lost is now reported. The 50,000
+  character limit of a layout is enforced.
+- **The image preview and the relation card show up**: they load the document behind the id,
+  including numeric ids, polymorphic and `hasMany` values.
+- **The toggle, status badge and rating fields respect `readOnly` and the disabled state.** They
+  also no longer replace a `Field` or `Cell` component the host declared: on such a field yours is
+  used again, so regenerate your import map.
+- **`aup-audit-preferences` applies `--fix`, `--json` and `--slug`**, and exits `2` or `1` instead of
+  always `0`: a CI job that passed may now fail. It stops without deleting anything when the admin
+  accounts cannot be read.
 
 ### Changed
 

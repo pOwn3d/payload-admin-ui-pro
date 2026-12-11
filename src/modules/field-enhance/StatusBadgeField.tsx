@@ -16,13 +16,16 @@ interface Option {
  */
 const StatusBadgeFieldInner: React.FC<{
   path: string
+  readOnly?: boolean
   field: {
     label?: string | Record<string, string>
     options?: Array<Option | string>
-    admin?: { description?: string | Record<string, string> }
+    admin?: { description?: string | Record<string, string>; readOnly?: boolean }
   }
-}> = ({ path, field }) => {
-  const { value, setValue } = useField<string>({ path })
+}> = ({ path, field, readOnly }) => {
+  const { value, setValue, disabled } = useField<string>({ path })
+  // `admin.readOnly` reaches a custom component through the field config only.
+  const locked = Boolean(readOnly || field.admin?.readOnly || disabled)
   const label = resolveLabel(field.label)
   const options = normalizeOptions(field.options)
 
@@ -36,10 +39,12 @@ const StatusBadgeFieldInner: React.FC<{
             <button
               key={opt.value}
               type="button"
+              disabled={locked}
               onClick={() => setValue(opt.value)}
               style={{
                 ...badgeStyle,
                 ...(isActive ? activeBadgeStyle(opt.value) : inactiveBadgeStyle),
+                ...(locked && lockedStyle),
               }}
             >
               {isActive && <span style={dotStyle(opt.value)} />}
@@ -147,6 +152,8 @@ const inactiveBadgeStyle: React.CSSProperties = {
   color: 'var(--theme-elevation-500)',
   borderColor: 'var(--theme-elevation-200)',
 }
+
+const lockedStyle: React.CSSProperties = { cursor: 'default', opacity: 0.55 }
 
 function dotStyle(status: string): React.CSSProperties {
   return {

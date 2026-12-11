@@ -458,6 +458,14 @@ function validateLayout(body: unknown): true | string {
     return 'layout.version must be a positive number'
   }
 
+  if (JSON.stringify(layout).length > VALIDATION_LIMITS.maxLayoutSize) {
+    return `Layout too large (max ${VALIDATION_LIMITS.maxLayoutSize} characters)`
+  }
+
+  const { maxWidgets, maxWidgetWidth, maxWidgetHeight } = VALIDATION_LIMITS
+  // Widgets can all be stacked in one column.
+  const maxRow = maxWidgets * maxWidgetHeight
+
   // Validate each widget instance
   for (let i = 0; i < widgets.length; i++) {
     const w = widgets[i] as Partial<WidgetInstance>
@@ -469,17 +477,17 @@ function validateLayout(body: unknown): true | string {
     if (typeof w.widget !== 'string' || w.widget.length === 0 || w.widget.length > 100) {
       return `Widget ${i}: invalid widget slug`
     }
-    if (typeof w.x !== 'number' || w.x < 0 || w.x > 11) {
-      return `Widget ${i}: x must be 0-11`
+    if (typeof w.x !== 'number' || w.x < 0 || w.x > maxWidgetWidth - 1) {
+      return `Widget ${i}: x must be 0-${maxWidgetWidth - 1}`
     }
-    if (typeof w.y !== 'number' || w.y < 0 || w.y > 100) {
-      return `Widget ${i}: y must be 0-100`
+    if (typeof w.y !== 'number' || w.y < 0 || w.y > maxRow) {
+      return `Widget ${i}: y must be 0-${maxRow}`
     }
-    if (typeof w.w !== 'number' || w.w < 1 || w.w > 12) {
-      return `Widget ${i}: w must be 1-12`
+    if (typeof w.w !== 'number' || w.w < 1 || w.w > maxWidgetWidth) {
+      return `Widget ${i}: w must be 1-${maxWidgetWidth}`
     }
-    if (typeof w.h !== 'number' || w.h < 1 || w.h > 6) {
-      return `Widget ${i}: h must be 1-6`
+    if (typeof w.h !== 'number' || w.h < 1 || w.h > maxWidgetHeight) {
+      return `Widget ${i}: h must be 1-${maxWidgetHeight}`
     }
 
     // Ensure widget slug is safe (alphanumeric + hyphens only)

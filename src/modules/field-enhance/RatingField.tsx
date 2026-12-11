@@ -11,13 +11,16 @@ import { withAupErrorBoundary } from '../../utils/ErrorBoundary.js'
  */
 const RatingFieldInner: React.FC<{
   path: string
+  readOnly?: boolean
   field: {
     label?: string | Record<string, string>
     max?: number
-    admin?: { description?: string | Record<string, string> }
+    admin?: { description?: string | Record<string, string>; readOnly?: boolean }
   }
-}> = ({ path, field }) => {
-  const { value, setValue } = useField<number>({ path })
+}> = ({ path, field, readOnly }) => {
+  const { value, setValue, disabled } = useField<number>({ path })
+  // `admin.readOnly` reaches a custom component through the field config only.
+  const locked = Boolean(readOnly || field.admin?.readOnly || disabled)
   const label = resolveLabel(field.label)
   const max = field.max || 5
   const description = resolveLabel(field.admin?.description)
@@ -37,8 +40,9 @@ const RatingFieldInner: React.FC<{
               role="radio"
               aria-checked={starValue === current}
               aria-label={`${starValue} star${starValue > 1 ? 's' : ''}`}
+              disabled={locked}
               onClick={() => setValue(starValue === current ? 0 : starValue)}
-              style={starBtnStyle}
+              style={locked ? { ...starBtnStyle, ...lockedStyle } : starBtnStyle}
             >
               <span style={{ color: isFilled ? starFilledColor : starEmptyColor, fontSize: '1.5rem', lineHeight: 1 }}>
                 {isFilled ? '★' : '☆'}
@@ -86,6 +90,8 @@ const starBtnStyle: React.CSSProperties = {
   padding: '0.125rem',
   transition: 'transform 0.1s ease',
 }
+
+const lockedStyle: React.CSSProperties = { cursor: 'default', opacity: 0.55 }
 
 const starFilledColor = 'var(--color-warning-500, #eab308)'
 const starEmptyColor = 'var(--theme-elevation-300)'
