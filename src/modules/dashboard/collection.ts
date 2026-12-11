@@ -88,6 +88,8 @@ export function createDashboardPreferencesCollection(
     admin: {
       hidden: true,
     },
+    // Explicit: Payload 4 versions collections by default.
+    versions: false,
     access: {
       read: ownRow,
       create: ownRowCreate,

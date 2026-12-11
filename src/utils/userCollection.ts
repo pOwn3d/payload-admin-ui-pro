@@ -66,3 +66,21 @@ export function isAdminCollectionUser(req: AdminCollectionReq | null | undefined
 
   return true
 }
+
+/**
+ * Does the admin collection's own `access.admin` let this caller into the panel?
+ * Custom endpoints and the globals REST route do not check it by themselves.
+ * A rule that throws is a refusal.
+ */
+export async function passesAdminAccess(req: any): Promise<boolean> {
+  const adminAccess = req.payload?.collections?.[req.user.collection]?.config?.access?.admin
+  if (!adminAccess) return true
+
+  try {
+    return Boolean(await adminAccess({ req }))
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.warn(`[admin-ui-pro] access.admin failed (${message}); access is refused.`)
+    return false
+  }
+}

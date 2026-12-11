@@ -31,6 +31,11 @@ import { HELP, classifyRows, formatReport, parseArgs } from './preferences-audit
 
 const SELF = fileURLToPath(import.meta.url)
 const BOOTSTRAP_FLAG = 'AUP_AUDIT_BOOTSTRAPPED'
+// `payload run` forwards positional arguments only: it drops every `--option`
+// before the script sees it, so the options travel in the environment.
+const ARGS_ENV = 'AUP_AUDIT_ARGS'
+
+const argv = () => JSON.parse(process.env[ARGS_ENV] ?? 'null') ?? process.argv.slice(2)
 
 function fail(message) {
   console.error(`\x1b[31m${message}\x1b[0m`)
@@ -115,15 +120,22 @@ function bootstrap() {
 
   const result = spawnSync(
     runner.command,
-    [...runner.args, 'run', SELF, ...process.argv.slice(2)],
-    { stdio: 'inherit', env: { ...process.env, [BOOTSTRAP_FLAG]: '1' } },
+    [...runner.args, 'run', SELF],
+    {
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        [BOOTSTRAP_FLAG]: '1',
+        [ARGS_ENV]: JSON.stringify(process.argv.slice(2)),
+      },
+    },
   )
 
   process.exit(result.status ?? 1)
 }
 
 async function run() {
-  const args = parseArgs(process.argv.slice(2))
+  const args = parseArgs(argv())
 
   if (args.help) {
     console.log(HELP)
@@ -186,8 +198,11 @@ async function run() {
           disableErrors: true,
         })
         exists = Boolean(doc)
-      } catch {
-        exists = false
+      } catch (error) {
+        // An account that cannot be read is not a missing account: carrying on
+        // would report its row as an orphan, and `--fix` would delete it.
+        if (collection === adminCollection) throw error
+        console.error(`Lecture impossible : ${key} (${error.message})`)
       }
       seen.set(key, exists)
       return exists
@@ -226,6 +241,10 @@ if (parseArgs(process.argv.slice(2)).help) {
   console.log(HELP)
 } else if (process.env[BOOTSTRAP_FLAG] === '1') {
   await run()
+  // `payload run` ends with `process.exit(0)`, which would erase the exit code
+  // set above. Exit here, once the report has left the pipe.
+  await new Promise((done) => process.stdout.write('', done))
+  process.exit(process.exitCode ?? 0)
 } else {
   bootstrap()
 }

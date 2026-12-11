@@ -51,7 +51,7 @@ of its own — your collections and data model are left alone.
   opt-in per field or automatic.
 - **Login branding** — background, layout, welcome message, footer, favicon, title suffix.
 - **Audit trail** — who did what and when, field names only, never field values; notification bell,
-  per-document timeline, version diff with restore, analytics widget and webhook rules.
+  per-document timeline, analytics widget and webhook rules.
 - **Collaboration presence** — who else has this document open.
 - **Dark mode toggle** and a **Plugins Hub** that detects the other ConsilioWEB plugins installed.
 - **7 UI languages** — English, French, German, Spanish, Italian, Portuguese, Japanese — on both the
@@ -66,7 +66,7 @@ pnpm add @consilioweb/payload-admin-ui-pro
 Peer dependencies, if your project does not already declare them:
 
 ```bash
-pnpm add payload @payloadcms/ui react
+pnpm add payload @payloadcms/ui react react-dom
 ```
 
 ## Quick Start
@@ -102,8 +102,9 @@ Payload resolves those paths through `app/(payload)/admin/importMap.js`, so unti
 regenerated none of the injected components render — no error, just nothing.
 Re-run it after every upgrade of this package.
 
-Everything else is configured from **Settings > Admin UI Pro** in the admin panel
-(`/admin/globals/aup-settings`).
+Appearance, dashboard, command palette and journal settings are edited from **Settings > Admin UI Pro**
+in the admin panel (`/admin/globals/aup-settings`). Modules, list views and field enhancements are
+configured in the plugin config.
 
 ## Modules
 
@@ -129,7 +130,8 @@ current theme as JSON and imports a pasted one, validated against the preset sch
 ### Dashboard
 
 Replaces Payload's default dashboard view. Widgets are dragged, dropped and resized with
-`@dnd-kit`; the layout is persisted per user in the `dashboard-preferences` collection.
+`@dnd-kit`; the layout is persisted per user in the `dashboard-preferences` collection. A widget spans
+up to 12 columns and 8 rows; a change the server refuses or never receives is reported above the grid.
 
 Built-in widgets: `stats` (collection counts), `quick-actions`, `recent-activity`,
 `collection-overview`, `welcome`, `bookmarks`, `notes`, `chart` (documents created over the last 30 days, SVG only) and
@@ -152,6 +154,16 @@ entry that has no matching built-in widget (the slot renders nothing), and it do
 A collection is only touched when auto-detection (or your explicit `listViews.collections` entry)
 yields more than the table view. The chosen mode is remembered per collection in `localStorage`.
 
+Every view follows the **search, filters and sort of the list**, whose controls stay above it; without
+a sort, the newest change comes first. How much each one loads:
+
+- **cards and gallery** — 20 documents per page;
+- **kanban** — one column per option of the status field (or per `kanbanConfig.columns`), each with
+  its total, 20 cards at a time with **Load more**. Documents with an empty or other value get a
+  column of their own;
+- **calendar** — the month on screen, up to 1,000 documents (it says so beyond that); `+N` on a day
+  unfolds the rest. A document without the date appears on the day it was created.
+
 The calendar groups on, and writes to, one date field: `calendarConfig.dateField`, else
 `cardConfig.subtitleField`, else the first editable content `date` field stored at the top level of
 the document (rows, collapsibles, unnamed tabs and unnamed groups are looked through; named groups
@@ -164,9 +176,9 @@ reloads.
 
 The non-table views add a toolbar with **saved views** (name the current query, view mode and
 columns; stored in Payload preferences, so they follow the user across browsers) and a **CSV
-export**. The export re-fetches from the collection's REST endpoint sorted by `-updatedAt`: it is
-capped at 500 documents, keeps scalar fields only, and does **not** carry over the list's active
-filters. Cells starting with `=`, `+`, `-`, `@`, a tab or a carriage return are prefixed with an
+export**. The export re-fetches from the collection's REST endpoint with the search, filters and sort
+of the list (not just the page, column or month on screen): it is capped at 500 documents and keeps
+scalar fields only. Cells starting with `=`, `+`, `-`, `@`, a tab or a carriage return are prefixed with an
 apostrophe so a spreadsheet reads them as text — a value stored through a public form must not
 become a formula in the exporting administrator's Excel.
 
@@ -195,12 +207,18 @@ an edit from a list view still puts the document back to draft with the draft's 
 account pages, and recent documents from the first four collections.
 
 From three characters, it also queries `GET /api/admin-ui-pro/search` (debounced, rate limited to
-30 requests per minute). That search is a `like` match on `title` and `name` across at most five
-collections, capped at five results per collection and fifteen in total, and it runs as the caller —
-documents the account cannot read are not returned.
+30 requests per minute). That search is a `like` match on the fields that name a document — the
+collection's `useAsTitle`, `title`, `name` and `filename`, whichever it has as a `text`, `textarea`
+or `email` field — and it runs as the caller: documents the account cannot read are not returned.
+
+It queries at most five collections, in config order, and returns at most five results per collection
+and fifteen in total. Collections with none of those fields do not count towards the five. When some
+are left out, the palette says how many were searched out of how many.
 
 The shortcut key and the number of recent documents come from the settings global. Only `mod+k`,
-`mod+p` and `mod+/` are supported; anything else falls back to `⌘K`.
+`mod+p` and `mod+/` are supported; anything else falls back to `⌘K`. With `mod+/`, that key opens the
+palette and no longer the shortcuts help. On opening, the palette lists its first twenty entries, then
+the recent documents; `0` lists none.
 
 ### Field Enhancements
 
@@ -214,6 +232,9 @@ The shortcut key and the number of recent documents come from the settings globa
 
 Applies to collections and globals, recursing into `group`, `array`, `row` and `collapsible`
 fields. Tabs are not traversed. Collections marked `admin.hidden` are skipped.
+
+The toggle, badge and rating controls follow `readOnly` (including field access) and the disabled
+state of the form. A field that already declares its own `admin.components.Field` or `Cell` keeps it.
 
 ### Branding
 
@@ -229,11 +250,14 @@ This module also injects the favicon override and the dark mode toggle into `aft
 - Audit trail on every tracked collection: who, what action, which collection, which document,
   which field **names** changed — never the values, and the fields listed in `SENSITIVE_FIELDS`
   (password, token, apiKey, …) are stripped.
+- **Autosaves are grouped**: the autosaves of one editor on one document share one entry for 10
+  minutes, which gathers the changed field names and fires the notification rules once. Any other
+  write to the document — publishing, for instance — gets its own entry. The grouping is kept in
+  memory, so several server instances may write a few more entries.
 - Notification bell in the nav with an unread count and a dropdown feed.
-- Per-document timeline and collaboration presence, injected into the edit view's
-  `beforeDocumentControls`.
-- Version diff with word-level comparison and restore, injected only on collections that have
-  `versions` enabled.
+- Per-document timeline (the 20 latest entries of that document) and collaboration presence,
+  injected into the edit view's `beforeDocumentControls`.
+- Comparing and restoring versions is Payload's own **Versions** tab; the plugin adds none.
 - Notification rules, configured in the settings global: match an event (create/update/delete), a
   collection slug (or `*`), and optionally a field-equals condition, then POST the action metadata
   to a webhook — fire-and-forget, 5 s timeout, never any field values. The `in-app` channel is a
@@ -262,7 +286,7 @@ and `payload-support`.
 | Shortcut | Action |
 |----------|--------|
 | `⌘K` | Command palette |
-| `⌘/` | Shortcuts help dialog |
+| `⌘/` | Shortcuts help dialog (not when `mod+/` is the palette shortcut) |
 | `⌘E` | Toggle sidebar |
 
 ## Configuration
@@ -271,7 +295,7 @@ and `payload-support`.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `enabled` | `boolean` | `true` | `false` returns the incoming config untouched. |
+| `enabled` | `boolean` | `true` | `false` returns the incoming config untouched, so the plugin's tables leave your schema — read [Turning the plugin or a module off](#turning-the-plugin-or-a-module-off) first. |
 | `userCollectionSlug` | `string` | auto-detected | Slug of the collection that authenticates admin users; both hidden collections build a relationship on it. Resolution order: this option, then `admin.user`, then the first collection with `auth`, then `'users'`. Set it only when auto-detection picks the wrong one. |
 | `dashboard` | `false \| DashboardModuleConfig` | enabled | Widget dashboard replacing the default view. |
 | `listViews` | `false \| ListViewsModuleConfig` | enabled | Alternative list views. |
@@ -281,7 +305,7 @@ and `payload-support`.
 | `activity` | `false \| ActivityModuleConfig` | enabled | Audit trail. |
 | `theme.preset` | `string` | `'indigo-pro'` | Default value of the settings global's preset select. |
 | `theme.accent` | `string` | — | Default custom accent (HSL). Read **only** when the preset is `custom`; with any other preset the theme's own accent wins. Custom colours are validated as whole colour values — a string that could terminate its CSS declaration is refused, at input time and again before injection. |
-| `access.settings` | `Access` | RBAC `settings: edit` | Update access on the `aup-settings` global. |
+| `access.settings` | `Access` | see [Who can write the settings](#who-can-write-the-settings) | Update access on the `aup-settings` global, also applied to reading webhook URLs. |
 | `access.permissions` | `(user) => Record<string, boolean \| string> \| Promise<Record<string, boolean \| string>>` | — | Custom permission resolver. The exported `PermissionsCallback` type is narrower (`AupPermissions`), but this is the signature TypeScript actually enforces on the config. See [Access Control](#access-control). |
 | `componentPaths` | `{ loginBackground?, faviconInjector? }` | package paths | Override component paths for symlinked monorepo development. |
 
@@ -302,7 +326,8 @@ and `payload-support`.
 | `fieldEnhance.rating` | `boolean` | `true` | Enable the number enhancement. |
 | `fieldEnhance.imagePreview` | `boolean` | `true` | Enable the upload enhancement. |
 | `fieldEnhance.relationCard` | `boolean` | `true` | Enable the relationship enhancement. |
-| `activity.retentionDays` | `number` | `90` | Age cutoff for the purge. Read by the cleanup endpoint and by the scheduled job below. `0` or a negative value purges **nothing** — emptying the log stays a manual act. |
+| `activity.retentionDays` | `number` | `90` | Age cutoff for the purge, and default of **Retention (days)** in the settings global: once the settings are saved, the panel value is the one the cleanup endpoint and the scheduled job apply. `0` or a negative value purges **nothing**. |
+| `activity.trackFields` | `boolean` | `true` | Record the names of the changed fields. Default of the matching panel setting, which wins once saved. |
 | `activity.retentionSchedule` | `boolean \| string` | `false` | Runs the purge automatically as a Payload Jobs task. `true` schedules it daily at 03:00; a string is used as the cron expression. **Off by default** — see [Database and updates](#database-and-updates) for what switching it on adds to your schema, and what has to run the queue. |
 | `activity.retentionQueue` | `string` | `'default'` | Queue the retention job is filed under. |
 | `activity.collections` | `string[]` | all | Track only these collections. |
@@ -349,8 +374,6 @@ so nobody spends an afternoon wondering why they do nothing.
 | `listViews.savedFilters` | Saved views are always available on the non-table views. |
 | `quickActions.shortcut`, `quickActions.recentDocsCount` | The `commandPalette` group of the settings global. |
 | `quickActions.actions`, `quickActions.searchCollections` | No substitute today; the palette is injected without props. |
-| `fieldEnhance` sub-toggles at runtime | The plugin config values above are the ones that apply; the settings global mirrors them for display only. |
-| `activity.trackFields` | `activityConfig.trackFields` in the settings global. |
 | `branding.faviconUrl` | `branding.faviconUrl` in the settings global. |
 | `componentPaths.loginView` | Only `loginBackground` and `faviconInjector` are read. |
 
@@ -358,7 +381,7 @@ so nobody spends an afternoon wondering why they do nothing.
 
 | Setting | Type | Requires restart? |
 |---------|------|-------------------|
-| Theme, branding, dashboard | Runtime (settings global) | No |
+| Theme, branding, dashboard, journal retention and field names, command palette, notification rules | Runtime (settings global) | No |
 | List Views auto-detect | Build-time (plugin config) | Yes |
 | Field Enhance aggressive | Build-time (plugin config) | Yes |
 | Activity collections | Build-time (plugin config) | Yes |
@@ -386,11 +409,11 @@ would put `users#3` and `customers#3` in one bucket.
 | `GET` | `/api/admin-ui-pro/dashboard` | Admin collection, runs as the caller | 60/min | The caller's saved widget layout. |
 | `PATCH` | `/api/admin-ui-pro/dashboard` | Admin collection, runs as the caller | 30/min | Saves the layout after strict size and structure validation. |
 | `DELETE` | `/api/admin-ui-pro/dashboard` | Admin collection, runs as the caller | 10/min | Resets the layout to the default. |
-| `GET` | `/api/admin-ui-pro/search` | Admin collection, runs as the caller | 30/min | `like` search on `title`/`name` across up to 5 collections, 15 results max. |
-| `GET` | `/api/admin-ui-pro/activity` | Administrators (see below) | 60/min | Paginated audit trail. Answers `403` to everyone else. |
-| `DELETE` | `/api/admin-ui-pro/activity/cleanup` | Admin collection **and** an explicit administrator role | 5/min | Deletes entries older than `retentionDays`. |
-| `GET` | `/api/admin-ui-pro/presence` | Admin collection | 120/min | Who is currently editing a given key. The key must match `presence:<collection>:<id>`. |
-| `POST` | `/api/admin-ui-pro/presence` | Admin collection | 30/min | Presence heartbeat; entries expire after 60 s. |
+| `GET` | `/api/admin-ui-pro/search` | Admin collection, runs as the caller | 30/min | `like` search on `useAsTitle`/`title`/`name`/`filename` across up to 5 collections, 15 results max. Answers `{ results, searched, total }`. |
+| `GET` | `/api/admin-ui-pro/activity` | Administrators (see below) | 60/min | Paginated audit trail, filtered by `collection`, `docId` and `action`. Answers `403` to everyone else. |
+| `DELETE` | `/api/admin-ui-pro/activity/cleanup` | Admin collection **and** an explicit administrator role | 5/min | Deletes entries older than the retention set in the settings global (`activity.retentionDays` until then). |
+| `GET` | `/api/admin-ui-pro/presence` | Admin collection, passing `access.admin` and able to read the document | 120/min | Who is currently editing a given key. The key must match `presence:<collection>:<id>`. Editors appear under their `name`, or their e-mail when the account has none. |
+| `POST` | `/api/admin-ui-pro/presence` | Same as `GET` | 30/min | Presence heartbeat; entries expire after 60 s. |
 | `DELETE` | `/api/admin-ui-pro/presence` | Admin collection | 30/min | Leaves the presence list. |
 
 Presence is kept in memory, per server instance — it does not survive a restart and is not shared
@@ -406,9 +429,9 @@ across replicas.
 
 | Slug | Role | Read | Write |
 |------|------|------|-------|
-| `activity-log` | Audit trail entries. Hidden from the nav. | Members of the `admin.user` collection holding an `admin`/`superadmin` role (case-insensitive, plain strings or `{ value }` entries). Hosts that declare no role field at all keep access. | Create and update are refused for everyone — entries are written by internal hooks and are immutable. Delete follows the same rule as read. |
+| `activity-log` | Audit trail entries. Hidden from the nav. | Members of the `admin.user` collection holding an `admin`/`superadmin` role (case-insensitive, plain strings or `{ value }` entries). Hosts that declare no role field at all keep access. | Create, update and delete are refused for everyone — entries are written by internal hooks and only the retention purge removes them. |
 | `dashboard-preferences` | One widget layout per user. Hidden from the nav. | Own row, and only for members of the `admin.user` collection — ids are per-collection sequences, so an id scope alone does not separate `users#3` from `customers#3`. | Update and delete: same rule. Create: members of the `admin.user` collection, **and only for their own row** — the posted `user` must be the caller. The `user` field also refuses to be rewritten afterwards, so a row cannot change hands; `unique` on `user` is what keeps it to one row each. |
-| `aup-settings` (global) | All admin-panel settings. Appears under **Settings**. | Public — the login page reads its branding before anyone signs in — **except** the `activityConfig` group, restricted to the `admin.user` collection because it carries webhook URLs, which are bearer credentials. | Members of the `admin.user` collection, then `access.settings` or the RBAC `settings: edit` permission. |
+| `aup-settings` (global) | All admin-panel settings. Appears under **Settings**. | Public — the login page reads its branding before anyone signs in — **except** the `activityConfig` group, restricted to the `admin.user` collection because it carries webhook URLs, which are bearer credentials. | `access.settings` if set; otherwise members of the `admin.user` collection who pass its `access.admin` and hold the RBAC `settings` permission. `webhookUrl` is read under the same rule. See [Who can write the settings](#who-can-write-the-settings). |
 
 Both collection slugs are fixed. The `user` relationship on each points at the collection resolved
 from `userCollectionSlug`.
@@ -425,23 +448,20 @@ from `userCollectionSlug`.
 
 | Dependency | Version | Peer |
 |------------|---------|------|
-| Node.js | `^18.20.2 \|\| >=20.9.0` | engines |
-| Payload CMS | `^3.79.1` | required |
-| `@payloadcms/ui` | `^3.79.1` | required — the field-enhance components import `useField` |
-| React | `^18.0.0 \|\| ^19.0.0` | required |
+| Node.js | `>=20.9.0` | engines |
+| Payload CMS | `>=3.90.0 <4` | required |
+| `@payloadcms/ui` | `>=3.90.0 <4` | required — the field-enhance components import `useField` |
+| React and `react-dom` | `^19.0.1` | required |
 
-The floor is `3.79.1` and not `3.0.0` for two reasons. Payload releases before `3.79.1` carry a
-pre-authentication account takeover (GHSA-hp5w-3hxx-vmwf) and an SQL injection: a plugin range of
-`^3.0.0` invited a host to install one and satisfy npm. And the plugin would not have worked there
-anyway — it types its dashboard view with `AdminViewServerProps`, which Payload added in `3.24.0`,
-and mounts the document timeline and the presence indicator in
-`admin.components.edit.beforeDocumentControls`, a slot that did not exist before `3.36.0` (on an
-older host those two features render nowhere, silently). Nothing in the package needs anything
-newer than that, so the range stays open to the whole `3.x` line above the floor; development and
-CI run on `3.88`.
+The floor is `3.90.0`: Payload releases before it carry published security advisories, some of them
+critical, and the range of a plugin should not invite a host to stay on one. Development and CI run
+on `3.95`, and Payload 4 is not supported yet.
 
-Next.js is not a peer dependency: the package never imports it. The React range you can actually
-use is the one your `@payloadcms/ui` version allows — recent releases require React 19.
+Your Payload version narrows these ranges further. Check the `engines` of `payload` and the peers of
+`@payloadcms/ui` and `@payloadcms/next`: recent releases require Node `22.23.5` or later and newer
+React 19 and Next.js patch releases.
+
+Next.js is not a peer dependency of this package.
 
 The package ships **ESM only**. `require()` from a CommonJS file is not supported.
 
@@ -457,29 +477,33 @@ branding UI.
 import { resolvePermissions, hasPermission } from '@consilioweb/payload-admin-ui-pro'
 ```
 
-Resolution order: `user.aupPermissions` on the user document, then `access.permissions` from the
-plugin config, then the role table below.
+Resolution: `access.permissions` from the plugin config, or else the role table below. The result is
+then narrowed by `user.aupPermissions`, if the user document carries one: it can lower a level,
+never raise it.
 
 | Role (`user.role` or `user.roles`) | dashboard | listViews | quickActions | fieldEnhance | branding | activity | settings |
 |------------------------------------|-----------|-----------|--------------|--------------|----------|----------|----------|
 | `admin`, `superadmin` | edit | yes | yes | yes | edit | view | yes |
 | `editor`, `author` | view | yes | yes | yes | view | view | no |
 | `user`, `viewer` | view | no | no | no | no | no | no |
+| Any other role | view | no | no | no | no | no | no |
 | No authenticated user | view | no | no | no | no | no | no |
-| Unrecognised role, or no role field at all | edit | yes | yes | yes | edit | view | yes |
+| No role information at all | edit | yes | yes | yes | edit | view | yes |
 
-The last row is the fallback, and it is the admin preset — deliberately generous, so that a project
-without RBAC is not locked out of its own admin panel. Only an authenticated user ever reaches it:
-with no user at all the resolver returns the `user` preset, hence the row above. Roles are matched
-case-insensitively, and a `roles` array may hold plain strings or `{ value }` entries.
+The last row is the admin preset, so that a project without RBAC is not locked out of its own admin
+panel. "No role information" means no `roles` value and no `role` value (missing, `null` or empty).
+A `roles` list, even empty, counts as information, and so does a `role` held as a relation or a
+number. If your auth collection has an optional role field, give every account a role: an account
+left without one is treated as an administrator. Roles are matched case-insensitively, and a `roles`
+array may hold plain strings or `{ value }` entries.
 
 An empty-string `role` is ignored in favour of the `roles` array, so `{ role: '', roles: ['editor'] }`
-resolves to the editor preset rather than falling through to that fallback.
+resolves to the editor preset.
 
 ```ts
 adminUiProPlugin({
   access: {
-    // The callback receives the USER, not a { user } wrapper.
+    // The callback receives the USER, not a { user } wrapper. It may be async.
     permissions: (user) => ({
       dashboard: 'edit',
       settings: user.role === 'admin',
@@ -489,17 +513,26 @@ adminUiProPlugin({
 })
 ```
 
-> Whatever your resolver returns is merged **on top of the admin preset** — `{ ...ADMIN_PERMISSIONS,
-> ...result }`. Keys you omit therefore keep their admin value: the example above never mentions
-> `listViews`, `quickActions`, `fieldEnhance` or `branding`, so all four stay fully granted, and
-> `permissions: () => ({ settings: false })` restricts nothing but `settings`. To restrict, return
-> the complete object. The same merge applies to `aupPermissions` set on a user document.
+> Whatever your resolver returns is merged on top of the admin preset: the modules you omit keep
+> their admin value. `settings` is the exception — omitted, it follows the role table. To restrict
+> other modules, return them explicitly.
 
-> The resolver runs inside a `try`. If it throws — for instance when written `({ user }) => …`,
-> which reads `user` off a user document that has no such field — the error is logged with
-> `[admin-ui-pro]` and resolution falls through to the role table, whose own fallback is the
-> **admin** preset. A restriction written the wrong way can therefore grant more than intended, not
-> less: check your server logs after changing it.
+> A resolver that throws, rejects or returns something other than an object **refuses** access, and
+> the error is logged with `[admin-ui-pro]`. The synchronous `resolvePermissions` refuses an async
+> resolver too: use `resolvePermissionsAsync`.
+
+### Who can write the settings
+
+Without `access.settings`, writing the `aup-settings` global takes all three:
+
+1. an account of the `admin.user` collection;
+2. that collection's `access.admin`, if defined, returning true;
+3. the `settings` permission above.
+
+`access.settings`, when set, replaces the three checks. Reading a notification `webhookUrl` follows
+the same rule as writing, and the exported configuration (**Export / Import**) leaves webhook URLs
+out. Importing it on the same site keeps the stored URLs; on another site, add `webhookUrl` to each
+webhook rule before importing.
 
 ## Widget SDK
 
@@ -534,7 +567,7 @@ host application's — so a migration file delivered inside an npm package is ne
   Never `push` — Payload skips it as soon as `NODE_ENV=production`, and mixing it with a migration
   ledger triggers a data-loss warning.
 - Every release of this plugin states in its [Upgrading](#upgrading) section whether it changes the
-  schema. **No release has so far** — verified, not assumed: `scripts/dev/schema-diff.sh v0.5.0 v0.6.0`
+  schema. **No release up to 0.7.3 did** — verified, not assumed: `scripts/dev/schema-diff.sh v0.5.0 v0.6.0`
   set-diffs the field `name`/`slug`/`type`/`relationTo` and `unique`/`index`/`required`/`hasMany`/
   `virtual` declarations between two refs, and comes back empty for every tag pair since `v0.4.0`.
 
@@ -552,11 +585,49 @@ followed by `payload jobs:run` (a system cron, a platform scheduled task), or `j
 config. Registered without a runner, the task exists and never fires. This is why it is off by
 default rather than on: paying two tables for a purge that would not run is the worse trade.
 
+### Turning the plugin or a module off
+
+A module that is off does not declare its collection, and `enabled: false` declares nothing at all.
+The next `push` or `payload migrate:create` then proposes to **drop** those tables, with their data:
+
+| Setting | Dropped |
+|---------|---------|
+| `activity: false` | `activity-log` |
+| `dashboard: false` | `dashboard-preferences` |
+| `enabled: false` | both, plus the `aup-settings` global |
+
+To pause the journal and keep its history, use `activity: { collections: [] }` instead: the schema
+does not change and nothing is recorded. There is no such switch for the whole plugin: if you turn
+it off for a while, do not generate or push a migration in the meantime.
+
 ## Upgrading
 
-Both released upgrades below are **behaviour** changes only. Neither adds, removes, renames or
-retypes a field, so there is nothing to migrate — see [Database and updates](#database-and-updates)
-for the one option that would change that.
+The releases below say whether they change the schema.
+
+### 0.7.x → next release
+
+**Requirements raised.** `payload` and `@payloadcms/ui` `>=3.90.0 <4`, React `^19.0.1`, Node
+`>=20.9.0` — see [Requirements](#requirements).
+
+**`VersionDiff` is removed** from `./client`. Regenerate the import map
+(`payload generate:importmap`) before building.
+
+**Schema change: columns removed from the settings global.** Three groups of settings that nothing
+read are gone: **Active Modules**, **List Views** and **Field Enhancements**. Use the plugin config
+(`dashboard`, `listViews`, `quickActions`, `fieldEnhance`, `branding`, `activity`) instead; a box
+unchecked there never switched anything off.
+
+- On SQLite and Postgres, run `payload migrate:create` then `payload migrate`. It drops the
+  `modules_enabled_*`, `list_views_config_*` and `field_enhance_config_*` columns of `aup_settings`
+  and no other setting. The new code also runs against the old schema (tried on SQLite), so the
+  migration can follow the deployment. In development, `push` asks to confirm the removal.
+- MongoDB has nothing to migrate.
+- `AdminUiProSettingsData` no longer declares `modulesEnabled`, `listViewsConfig` nor
+  `fieldEnhanceConfig`.
+
+**Before updating, check Settings → Admin UI Pro → Activity Feed → Retention (days).** That value
+now drives the purge. It may differ from `activity.retentionDays` in your code if the settings were
+saved before you changed the code, and a shorter value deletes more history at the next purge.
 
 ### 0.5.x → 0.6.0
 
@@ -613,7 +684,7 @@ authenticated account, and `unique: true` made the planted row *the* row the vic
 reads. The fix closes that door. It does not clean up what came through it.
 
 ```bash
-# read-only report; exits 2 if anything is wrong
+# read-only report; exits 2 if it finds orphan rows
 npx aup-audit-preferences
 
 # delete the orphan rows
@@ -630,7 +701,9 @@ alike. It reports two things:
   Reported only, **never** deleted: on any host with two auth collections most of these are
   perfectly legitimate, and deleting them would destroy real layouts.
 
-`--json` gives machine-readable output, `--slug=` targets a custom slug.
+`--json` gives machine-readable output, `--slug=` targets a custom slug. The exit code is `0` when
+there is no orphan left, `2` when a read-only run finds some, and `1` or more when the audit could not
+run: nothing is deleted if the admin accounts cannot be read.
 
 ## Uninstall
 

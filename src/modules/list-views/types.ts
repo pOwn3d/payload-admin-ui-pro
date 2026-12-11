@@ -38,6 +38,12 @@ export interface ListViewComponentProps {
   }
   /** Re-fetch the documents after a view has tried to write one */
   onRefresh?: () => void
+  /** First day of the month the calendar shows */
+  month?: Date
+  onMonthChange?: (month: Date) => void
+  /** Kanban totals per column, when each column is loaded on its own */
+  columnInfo?: Record<string, { total: number; more: boolean }>
+  onLoadMore?: (column: string) => void
 }
 
 /** Generic document item from Payload API */

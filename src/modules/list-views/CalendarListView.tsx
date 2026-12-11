@@ -4,6 +4,7 @@ import React, { useCallback, useMemo, useState } from 'react'
 import type { ListViewComponentProps } from './types.js'
 import { useAupT } from '../../utils/useTranslation.js'
 import { patchDoc, type PatchOutcome } from './patchDoc.js'
+import { readPath } from './listQuery.js'
 
 type DragState = { docId: string; fromDay: number } | null
 
@@ -25,15 +26,27 @@ export const CalendarListView: React.FC<ListViewComponentProps> = ({
   cardConfig,
   calendarConfig,
   onRefresh,
+  month: shownMonth,
+  onMonthChange,
 }) => {
   const t = useAupT()
   const today = new Date()
-  const [year, setYear] = useState(today.getFullYear())
-  const [month, setMonth] = useState(today.getMonth())
+  const [ownMonth, setOwnMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1))
+  const current = shownMonth ?? ownMonth
+  const year = current.getFullYear()
+  const month = current.getMonth()
+  const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set())
+  const showMonth = useCallback((next: Date) => {
+    setExpanded(new Set())
+    setOwnMonth(next)
+    onMonthChange?.(next)
+  }, [onMonthChange])
 
   const dateField = calendarConfig?.dateField || cardConfig?.subtitleField || 'createdAt'
   const titleField = calendarConfig?.titleField || cardConfig?.titleField || 'title'
-  const canMove = !calendarConfig?.readOnly && !READ_ONLY_DATE_FIELDS.includes(dateField)
+  // A nested date is shown but not written: a flat `a.b` key is not that field.
+  const canMove =
+    !calendarConfig?.readOnly && !READ_ONLY_DATE_FIELDS.includes(dateField) && !dateField.includes('.')
   const [outcome, setOutcome] = useState<PatchOutcome | null>(null)
   const [dragState, setDragState] = useState<DragState>(null)
   const [updating, setUpdating] = useState<string | null>(null)
@@ -42,7 +55,7 @@ export const CalendarListView: React.FC<ListViewComponentProps> = ({
   const docsByDay = useMemo(() => {
     const map = new Map<number, typeof docs>()
     for (const doc of docs) {
-      const dateVal = doc[dateField] || doc.createdAt || doc.publishedAt
+      const dateVal = readPath(doc, dateField) || doc.createdAt || doc.publishedAt
       if (!dateVal || typeof dateVal !== 'string') continue
       const d = new Date(dateVal)
       if (d.getFullYear() === year && d.getMonth() === month) {
@@ -61,21 +74,12 @@ export const CalendarListView: React.FC<ListViewComponentProps> = ({
   // Monday=0 to Sunday=6
   const startOffset = (firstDay.getDay() + 6) % 7
 
-  const goToPrev = useCallback(() => {
-    if (month === 0) { setYear(year - 1); setMonth(11) }
-    else setMonth(month - 1)
-  }, [year, month])
-
-  const goToNext = useCallback(() => {
-    if (month === 11) { setYear(year + 1); setMonth(0) }
-    else setMonth(month + 1)
-  }, [year, month])
-
+  const goToPrev = useCallback(() => showMonth(new Date(year, month - 1, 1)), [showMonth, year, month])
+  const goToNext = useCallback(() => showMonth(new Date(year, month + 1, 1)), [showMonth, year, month])
   const goToToday = useCallback(() => {
     const now = new Date()
-    setYear(now.getFullYear())
-    setMonth(now.getMonth())
-  }, [])
+    showMonth(new Date(now.getFullYear(), now.getMonth(), 1))
+  }, [showMonth])
 
   const handleDragStart = useCallback((docId: string, fromDay: number) => {
     setDragState({ docId, fromDay })
@@ -96,10 +100,6 @@ export const CalendarListView: React.FC<ListViewComponentProps> = ({
     setUpdating(null)
     onRefresh?.()
   }, [canMove, dragState, docs, year, month, collection, dateField, onRefresh])
-
-  if (loading) {
-    return <div style={loadingStyle}>{t('loading')}</div>
-  }
 
   // Build cells: empty + days
   const cells: Array<{ day: number | null }> = []
@@ -124,6 +124,7 @@ export const CalendarListView: React.FC<ListViewComponentProps> = ({
       {outcome === 'failed' && <div role="alert" style={errorStyle}>{t('calendarMoveFailed')}</div>}
       {outcome === 'draft' && <div role="status" style={noticeStyle}>{t('savedAsDraft')}</div>}
       {!canMove && <div style={hintStyle}>{t('calendarReadOnly')}</div>}
+      {loading && <div style={loadingStyle}>{t('loading')}</div>}
 
       {/* Day headers */}
       <div className="aup-calendar-grid" style={gridStyle}>
@@ -158,7 +159,7 @@ export const CalendarListView: React.FC<ListViewComponentProps> = ({
                 {cell.day}
               </div>
               <div style={docsContainerStyle}>
-                {dayDocs.slice(0, 3).map((doc) => {
+                {(expanded.has(cell.day) ? dayDocs : dayDocs.slice(0, 3)).map((doc) => {
                   const title = (doc[titleField] as string) || `#${doc.id}`
                   const isUpdating = updating === String(doc.id)
                   return (
@@ -176,7 +177,18 @@ export const CalendarListView: React.FC<ListViewComponentProps> = ({
                   )
                 })}
                 {dayDocs.length > 3 && (
-                  <span style={moreStyle}>+{dayDocs.length - 3}</span>
+                  <button
+                    type="button"
+                    style={moreStyle}
+                    aria-expanded={expanded.has(cell.day)}
+                    onClick={() => {
+                      const next = new Set(expanded)
+                      if (!next.delete(cell.day!)) next.add(cell.day!)
+                      setExpanded(next)
+                    }}
+                  >
+                    {expanded.has(cell.day) ? '−' : `+${dayDocs.length - 3}`}
+                  </button>
                 )}
               </div>
             </div>
@@ -280,6 +292,7 @@ const docPillStyle: React.CSSProperties = {
 }
 
 const moreStyle: React.CSSProperties = {
+  background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left',
   fontSize: '10px', color: 'var(--theme-elevation-400)',
   padding: '1px 6px',
 }

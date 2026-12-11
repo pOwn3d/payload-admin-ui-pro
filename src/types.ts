@@ -227,7 +227,11 @@ export interface ActivityModuleConfig {
   collections?: string[]
   /** Skip these collections */
   skipCollections?: string[]
-  /** Auto-delete logs older than N days (default: 90) */
+  /**
+   * Retention window in days (default: 90). Default of the panel setting, which
+   * wins once saved. Nothing is deleted without `retentionSchedule` or a call to
+   * the cleanup endpoint.
+   */
   retentionDays?: number
   /**
    * Run the retention purge automatically, as a Payload Jobs task.
@@ -250,7 +254,7 @@ export interface ActivityModuleConfig {
   retentionSchedule?: boolean | string
   /** Queue the retention job is filed under (default: 'default'). */
   retentionQueue?: string
-  /** Record which fields changed (default: true) */
+  /** Record which fields changed (default: true). Default of the panel setting. */
   trackFields?: boolean
   /**
    * Hostnames allowed as notification-webhook targets even though they resolve
@@ -270,14 +274,6 @@ export interface ActivityModuleConfig {
 
 /** Settings stored in the AdminUiPro global */
 export interface AdminUiProSettingsData {
-  modulesEnabled: {
-    dashboard: boolean
-    listViews: boolean
-    quickActions: boolean
-    fieldEnhance: boolean
-    branding: boolean
-    activity: boolean
-  }
   theme?: {
     preset: string | null
     customAccent: string | null
@@ -320,19 +316,6 @@ export interface AdminUiProSettingsData {
   commandPalette?: {
     shortcut: string
     recentDocsCount: number
-  }
-  listViewsConfig?: {
-    autoDetect: boolean
-    defaultView: string
-    savedFilters: boolean
-  }
-  fieldEnhanceConfig?: {
-    aggressive: boolean
-    toggle: boolean
-    statusBadge: boolean
-    rating: boolean
-    imagePreview: boolean
-    relationCard: boolean
   }
   exportImport?: {
     exportConfig: unknown

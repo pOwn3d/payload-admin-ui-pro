@@ -136,6 +136,12 @@ describe('presence key shape', () => {
   const get = handler('/admin-ui-pro/presence', 'get')
   const del = handler('/admin-ui-pro/presence', 'delete')
 
+  const HOST = {
+    config: CONFIG,
+    collections: { myCollection: { config: {} }, posts: { config: {} } },
+    findByID: async () => ({ id: 1 }),
+  }
+
   let seq = 0
   const admin = (extra: Record<string, unknown> = {}) => ({
     id: `hr${(seq += 1)}-${Date.now()}`,
@@ -150,12 +156,12 @@ describe('presence key shape', () => {
     // PresenceIndicator copies the segment out of the admin URL as-is. A
     // lowercase-only pattern answered 400 to every heartbeat and served an
     // empty editor list, silently, for ever.
-    const beat = await post({ user, payload: { config: CONFIG }, json: async () => ({ key }) })
+    const beat = await post({ user, payload: HOST, json: async () => ({ key }) })
     expect(beat.status).toBe(200)
 
     const res = await get({
       user: admin(),
-      payload: { config: CONFIG },
+      payload: HOST,
       url: `/api/admin-ui-pro/presence?key=${encodeURIComponent(key)}`,
     })
     expect(res.status).toBe(200)
@@ -164,14 +170,14 @@ describe('presence key shape', () => {
 
   it('still refuses a key that is not a presence key', async () => {
     for (const key of ['anything-i-like', 'presence:users', 'presence::1', `presence:x:${'a'.repeat(80)}`]) {
-      const res = await post({ user: admin(), payload: { config: CONFIG }, json: async () => ({ key }) })
+      const res = await post({ user: admin(), payload: HOST, json: async () => ({ key }) })
       expect(res.status, key).toBe(400)
     }
   })
 
   it('rate limits the leave call the README already promised was limited', async () => {
     const user = admin()
-    const req = { user, payload: { config: CONFIG }, json: async () => ({ key: 'presence:posts:1' }) }
+    const req = { user, payload: HOST, json: async () => ({ key: 'presence:posts:1' }) }
     for (let i = 0; i < 30; i++) {
       expect((await del(req)).status).toBe(200)
     }

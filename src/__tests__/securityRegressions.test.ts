@@ -59,51 +59,51 @@ afterEach(() => {
 
 describe('aup-settings access.update (AUP-01)', () => {
   const update = (global: ReturnType<typeof createAdminUiProSettingsGlobal>) =>
-    global.access!.update as (args: { req: unknown }) => boolean
+    global.access!.update as (args: { req: unknown }) => boolean | Promise<boolean>
 
-  it('refuses a front-office account that no role rule would have caught', () => {
+  it('refuses a front-office account that no role rule would have caught', async () => {
     // resolvePermissions falls through to "authenticated but no recognised
     // role → ADMIN_PERMISSIONS", so before the collection check this returned
     // true and a customer could rewrite webhooks, login branding and theme CSS.
     const global = createAdminUiProSettingsGlobal({})
     expect(
-      update(global)({ req: { user: asCustomer(), payload: { config: CONFIG } } }),
+      await update(global)({ req: { user: asCustomer(), payload: { config: CONFIG } } }),
     ).toBe(false)
     expect(
-      update(global)({ req: { user: asCustomer({ role: 'admin' }), payload: { config: CONFIG } } }),
+      await update(global)({ req: { user: asCustomer({ role: 'admin' }), payload: { config: CONFIG } } }),
     ).toBe(false)
   })
 
-  it('keeps letting an admin without any role through — the documented fallback', () => {
+  it('keeps letting an admin without any role through — the documented fallback', async () => {
     const global = createAdminUiProSettingsGlobal({})
     expect(
-      update(global)({ req: { user: asAdmin(), payload: { config: CONFIG } } }),
+      await update(global)({ req: { user: asAdmin(), payload: { config: CONFIG } } }),
     ).toBe(true)
   })
 
-  it('still refuses anonymous callers', () => {
+  it('still refuses anonymous callers', async () => {
     const global = createAdminUiProSettingsGlobal({})
-    expect(update(global)({ req: { user: null, payload: { config: CONFIG } } })).toBe(false)
+    expect(await update(global)({ req: { user: null, payload: { config: CONFIG } } })).toBe(false)
   })
 
-  it("consults the host's own access.permissions resolver", () => {
+  it("consults the host's own access.permissions resolver", async () => {
     // The bare `defaultUpdateAccess` reference never received pluginConfig, so
     // a host locking settings down through this resolver was ignored.
     const global = createAdminUiProSettingsGlobal({
       access: { permissions: (user: any) => ({ settings: user.role === 'owner' }) },
     })
     expect(
-      update(global)({ req: { user: asAdmin({ role: 'owner' }), payload: { config: CONFIG } } }),
+      await update(global)({ req: { user: asAdmin({ role: 'owner' }), payload: { config: CONFIG } } }),
     ).toBe(true)
     expect(
-      update(global)({ req: { user: asAdmin({ role: 'staff' }), payload: { config: CONFIG } } }),
+      await update(global)({ req: { user: asAdmin({ role: 'staff' }), payload: { config: CONFIG } } }),
     ).toBe(false)
   })
 
-  it('leaves a host-supplied access.settings rule in charge', () => {
+  it('leaves a host-supplied access.settings rule in charge', async () => {
     const global = createAdminUiProSettingsGlobal({ access: { settings: () => true } })
     expect(
-      update(global)({ req: { user: asCustomer(), payload: { config: CONFIG } } }),
+      await update(global)({ req: { user: asCustomer(), payload: { config: CONFIG } } }),
     ).toBe(true)
   })
 })
@@ -230,13 +230,18 @@ describe('webhook SSRF guard (AUP-03)', () => {
 // ── AUP-04 — presence endpoints leaking admin e-mails ───────────────────────
 
 describe('presence endpoints (AUP-04)', () => {
+  const HOST = {
+    config: CONFIG,
+    collections: { users: { config: {} } },
+    findByID: async () => ({ id: 1 }),
+  }
   const endpoints = createActivityEndpoints('activity-log', 90)
   const get = handlerFor(endpoints, '/admin-ui-pro/presence', 'get')
   const post = handlerFor(endpoints, '/admin-ui-pro/presence', 'post')
   const del = handlerFor(endpoints, '/admin-ui-pro/presence', 'delete')
 
   it('refuses a front-office account on all three verbs', async () => {
-    const base = { payload: { config: CONFIG } }
+    const base = { payload: HOST }
     expect(
       (await get({ ...base, user: asCustomer(), url: '/api/admin-ui-pro/presence?key=presence:users:1' })).status,
     ).toBe(403)
@@ -252,13 +257,13 @@ describe('presence endpoints (AUP-04)', () => {
     const admin = asAdmin({ email: 'boss@example.com' })
     await post({
       user: admin,
-      payload: { config: CONFIG },
+      payload: HOST,
       json: async () => ({ key: 'presence:users:42' }),
     })
 
     const leaked = await get({
       user: asCustomer(),
-      payload: { config: CONFIG },
+      payload: HOST,
       url: '/api/admin-ui-pro/presence?key=presence:users:42',
     })
     expect(leaked.status).toBe(403)
@@ -267,7 +272,7 @@ describe('presence endpoints (AUP-04)', () => {
     // The admin still sees the banner — the legitimate path is untouched.
     const ok = await get({
       user: asAdmin(),
-      payload: { config: CONFIG },
+      payload: HOST,
       url: '/api/admin-ui-pro/presence?key=presence:users:42',
     })
     expect(ok.status).toBe(200)
@@ -277,7 +282,7 @@ describe('presence endpoints (AUP-04)', () => {
   it('refuses a key that is not a presence key', async () => {
     const res = await post({
       user: asAdmin(),
-      payload: { config: CONFIG },
+      payload: HOST,
       json: async () => ({ key: 'anything-i-like' }),
     })
     expect(res.status).toBe(400)

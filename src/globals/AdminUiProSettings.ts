@@ -9,8 +9,8 @@ import {
   containsDangerousCSS,
 } from '../utils/security.js'
 import { THEME_PRESETS } from '../styles/theme-presets.js'
-import { resolvePermissions, hasPermission } from '../utils/rbac.js'
-import { isAdminCollectionUser } from '../utils/userCollection.js'
+import { resolvePermissionsAsync, hasPermission } from '../utils/rbac.js'
+import { isAdminCollectionUser, passesAdminAccess } from '../utils/userCollection.js'
 import { canAccessActivityLog } from '../modules/activity/collection.js'
 
 /**
@@ -66,6 +66,21 @@ export function createAdminUiProSettingsGlobal(
   // to let anyone enter.
   const webhookAllowedHosts = activityDefaults.webhookAllowedHosts
 
+  // `defaultUpdateAccess` is referenced through a closure, not passed bare: it
+  // needs `pluginConfig` to consult the host's own `access.permissions` resolver.
+  const updateAccess =
+    pluginConfig.access?.settings ??
+    (({ req }: { req: any }) => defaultUpdateAccess({ req }, pluginConfig))
+
+  // The same rule, as the yes / no a field-level read needs.
+  const canWriteSettings = async (args: any): Promise<boolean> =>
+    Boolean(args?.req?.user) && (await updateAccess(args)) === true
+
+  // The code values are the defaults of the two journal settings below; the
+  // bounds widen to hold them, otherwise the global could not be saved at all.
+  const retentionDefault = activityDefaults.retentionDays ?? 90
+  const purgeScheduled = Boolean(activityDefaults.retentionSchedule)
+
   // Build theme options from presets
   const themeOptions = THEME_PRESETS.map((t) => ({
     label: { en: t.name, fr: t.nameFr },
@@ -81,50 +96,17 @@ export function createAdminUiProSettingsGlobal(
     },
     access: {
       read: () => true,
-      // `defaultUpdateAccess` is referenced through a closure, not passed bare:
-      // it needs `pluginConfig` to consult the host's own `access.permissions`
-      // resolver. Without it, a host that wrote
-      // `access: { permissions: (user) => ({ settings: user.role === 'owner' }) }`
-      // believed writes were locked down while the resolver was never called.
-      update: pluginConfig.access?.settings ?? (({ req }: { req: any }) => defaultUpdateAccess({ req }, pluginConfig)),
+      update: updateAccess,
     },
     fields: [
-      // ── Modules Toggle ─────────────────────────────────────────────
-      {
-        type: 'group',
-        name: 'modulesEnabled',
-        label: { en: 'Active Modules', fr: 'Modules actifs' },
-        admin: {
-          description: {
-            en: 'Toggle modules on/off. Note: List Views, Field Enhance, and Activity modules require a server restart to take effect.',
-            fr: 'Activez/désactivez les modules. Note : Vues de listes, Champs améliorés et Fil d\'activité nécessitent un redémarrage serveur pour prendre effet.',
-          },
-        },
-        fields: [
-          {
-            type: 'row',
-            fields: [
-              moduleToggle('dashboard', { en: 'Dashboard', fr: 'Tableau de bord' }, pluginConfig.dashboard),
-              moduleToggle('listViews', { en: 'List Views', fr: 'Vues de listes' }, pluginConfig.listViews),
-              moduleToggle('quickActions', { en: 'Quick Actions', fr: 'Actions rapides' }, pluginConfig.quickActions),
-            ],
-          },
-          {
-            type: 'row',
-            fields: [
-              moduleToggle('fieldEnhance', { en: 'Field Enhance', fr: 'Champs améliorés' }, pluginConfig.fieldEnhance),
-              moduleToggle('branding', { en: 'Branding', fr: 'Branding' }, pluginConfig.branding),
-              moduleToggle('activity', { en: 'Activity Feed', fr: 'Fil d\'activité' }, pluginConfig.activity),
-            ],
-          },
-        ],
-      },
-
       // ── Theme ──────────────────────────────────────────────────────
       {
         type: 'collapsible',
         label: { en: '🎨 Theme', fr: '🎨 Thème' },
-        admin: { initCollapsed: true },
+        admin: {
+          initCollapsed: true,
+          condition: () => pluginConfig.branding !== false,
+        },
         fields: [
           {
             type: 'group',
@@ -233,7 +215,10 @@ export function createAdminUiProSettingsGlobal(
       {
         type: 'collapsible',
         label: { en: '✦ Logo & Brand', fr: '✦ Logo & Marque' },
-        admin: { initCollapsed: true },
+        admin: {
+          initCollapsed: true,
+          condition: () => pluginConfig.branding !== false,
+        },
         fields: [
           {
             type: 'group',
@@ -296,7 +281,7 @@ export function createAdminUiProSettingsGlobal(
         label: { en: '🔐 Branding & Login', fr: '🔐 Branding & Connexion' },
         admin: {
           initCollapsed: true,
-          condition: (data) => data?.modulesEnabled?.branding !== false,
+          condition: () => pluginConfig.branding !== false,
         },
         fields: [
           {
@@ -413,7 +398,7 @@ export function createAdminUiProSettingsGlobal(
         label: { en: '📊 Dashboard', fr: '📊 Tableau de bord' },
         admin: {
           initCollapsed: true,
-          condition: (data) => data?.modulesEnabled?.dashboard !== false,
+          condition: () => pluginConfig.dashboard !== false,
         },
         fields: [
           {
@@ -484,7 +469,7 @@ export function createAdminUiProSettingsGlobal(
         label: { en: '📝 Activity Feed', fr: '📝 Fil d\'activité' },
         admin: {
           initCollapsed: true,
-          condition: (data) => data?.modulesEnabled?.activity !== false,
+          condition: () => pluginConfig.activity !== false,
         },
         fields: [
           {
@@ -509,29 +494,16 @@ export function createAdminUiProSettingsGlobal(
             // read the configuration of that journal either. One source of
             // truth, including its documented fail-open on hosts that declare
             // no role field at all.
-            // Whoever may WRITE the global may read this subtree. Without that
-            // second branch a host whose admin role is named `owner`, `manager`
-            // or anything the RBAC table does not list kept `update` on the
-            // global — `resolvePermissions` treats an unknown role as an admin —
-            // while losing `read` here. Payload builds the edit form out of the
-            // readable fields only, so the next save posted the document back
-            // WITHOUT `activityConfig`: a read gate silently deleting the
-            // notification rules it was added to protect.
+            // Whoever may WRITE the global may read this subtree too: Payload
+            // builds the edit form out of the readable fields only, so a writer
+            // who could not read it would post the document back without it.
             access: {
               read: (args: any) => {
                 if (canAccessActivityLog(args)) return true
-                // Second branch, and the collection check is NOT optional here:
-                // `resolvePermissions` reads a role off the user without caring
-                // which auth collection issued it, so without this guard a
-                // front-office account carrying `role: 'owner'` would read the
-                // webhook URL — reopening AUP-02 through the very branch added
-                // to stop a read gate from deleting data.
+                // The collection check is NOT optional: a role is read off the
+                // user without caring which auth collection issued it.
                 if (!isAdminCollectionUser(args?.req)) return false
-                return hasPermission(
-                  resolvePermissions(args?.req?.user, pluginConfig),
-                  'settings',
-                  'edit',
-                )
+                return canWriteSettings(args)
               },
             },
             fields: [
@@ -539,21 +511,26 @@ export function createAdminUiProSettingsGlobal(
                 name: 'retentionDays',
                 type: 'number',
                 label: { en: 'Retention (days)', fr: 'Rétention (jours)' },
-                defaultValue: activityDefaults.retentionDays ?? 90,
-                min: 7,
-                max: 365,
+                defaultValue: retentionDefault,
+                min: Math.min(7, retentionDefault),
+                max: Math.max(365, retentionDefault),
                 admin: {
-                  description: {
-                    en: 'Activity logs older than this will be automatically cleaned up',
-                    fr: 'Les logs d\'activité plus anciens seront automatiquement supprimés',
-                  },
+                  description: purgeScheduled
+                    ? {
+                        en: 'The scheduled cleanup deletes entries older than this',
+                        fr: 'La purge planifiée supprime les entrées plus anciennes',
+                      }
+                    : {
+                        en: 'Age beyond which a manual cleanup deletes entries. No scheduled cleanup is configured: nothing is deleted on its own',
+                        fr: 'Âge au-delà duquel une purge manuelle supprime les entrées. Aucune purge planifiée n\'est configurée : rien n\'est supprimé automatiquement',
+                      },
                 },
               },
               {
                 name: 'trackFields',
                 type: 'checkbox',
                 label: { en: 'Track changed field names', fr: 'Enregistrer les noms de champs modifiés' },
-                defaultValue: true,
+                defaultValue: activityDefaults.trackFields ?? true,
                 admin: {
                   description: {
                     en: 'Records which fields were modified (never records values)',
@@ -627,6 +604,9 @@ export function createAdminUiProSettingsGlobal(
                     name: 'webhookUrl',
                     type: 'text',
                     label: { en: 'Webhook URL', fr: 'URL du webhook' },
+                    // The URL is a credential: reading it takes the same right
+                    // as writing it.
+                    access: { read: canWriteSettings },
                     admin: {
                       condition: (_data, siblingData) => siblingData?.channel === 'webhook',
                       description: {
@@ -691,7 +671,7 @@ export function createAdminUiProSettingsGlobal(
         label: { en: '⌘ Command Palette', fr: '⌘ Palette de commandes' },
         admin: {
           initCollapsed: true,
-          condition: (data) => data?.modulesEnabled?.quickActions !== false,
+          condition: () => pluginConfig.quickActions !== false,
         },
         fields: [
           {
@@ -717,138 +697,6 @@ export function createAdminUiProSettingsGlobal(
                 defaultValue: 10,
                 min: 0,
                 max: 30,
-              },
-            ],
-          },
-        ],
-      },
-
-      // ── List Views ─────────────────────────────────────────────────
-      {
-        type: 'collapsible',
-        label: { en: '📋 List Views', fr: '📋 Vues de listes' },
-        admin: {
-          initCollapsed: true,
-          condition: (data) => data?.modulesEnabled?.listViews !== false,
-        },
-        fields: [
-          {
-            type: 'group',
-            name: 'listViewsConfig',
-            label: '',
-            fields: [
-              {
-                name: 'autoDetect',
-                type: 'checkbox',
-                label: { en: 'Auto-detect view modes', fr: 'Détecter automatiquement les modes de vue' },
-                defaultValue: true,
-                admin: {
-                  description: {
-                    en: 'Automatically suggest cards/gallery/kanban based on collection field types. ⚠ Requires server restart.',
-                    fr: 'Suggérer automatiquement cards/galerie/kanban selon les types de champs. ⚠ Nécessite un redémarrage serveur.',
-                  },
-                },
-              },
-              {
-                name: 'defaultView',
-                type: 'select',
-                label: { en: 'Default View Mode', fr: 'Mode de vue par défaut' },
-                defaultValue: 'table',
-                options: [
-                  { label: { en: 'Table', fr: 'Tableau' }, value: 'table' },
-                  { label: { en: 'Cards', fr: 'Cartes' }, value: 'cards' },
-                  { label: { en: 'Gallery', fr: 'Galerie' }, value: 'gallery' },
-                  { label: { en: 'Kanban', fr: 'Kanban' }, value: 'kanban' },
-                  { label: { en: 'Calendar', fr: 'Calendrier' }, value: 'calendar' },
-                ],
-                admin: {
-                  description: {
-                    en: 'Default view for collections (users can switch individually)',
-                    fr: 'Vue par défaut pour les collections (les utilisateurs peuvent changer individuellement)',
-                  },
-                },
-              },
-              {
-                name: 'savedFilters',
-                type: 'checkbox',
-                label: { en: 'Enable saved filters', fr: 'Activer les filtres sauvegardés' },
-                defaultValue: true,
-              },
-            ],
-          },
-        ],
-      },
-
-      // ── Field Enhance ──────────────────────────────────────────────
-      {
-        type: 'collapsible',
-        label: { en: '✨ Field Enhancements', fr: '✨ Améliorations des champs' },
-        admin: {
-          initCollapsed: true,
-          condition: (data) => data?.modulesEnabled?.fieldEnhance !== false,
-        },
-        fields: [
-          {
-            type: 'group',
-            name: 'fieldEnhanceConfig',
-            label: '',
-            fields: [
-              {
-                name: 'aggressive',
-                type: 'checkbox',
-                label: { en: 'Auto-enhance fields', fr: 'Améliorer automatiquement les champs' },
-                defaultValue: false,
-                admin: {
-                  description: {
-                    en: 'When enabled, automatically detects and enhances fields. ⚠ Requires server restart.',
-                    fr: 'Quand activé, détecte et améliore automatiquement les champs. ⚠ Nécessite un redémarrage serveur.',
-                  },
-                },
-              },
-              {
-                type: 'row',
-                fields: [
-                  {
-                    name: 'toggle',
-                    type: 'checkbox',
-                    label: { en: 'Toggle switches', fr: 'Interrupteurs toggle' },
-                    defaultValue: true,
-                    admin: { width: '33%', description: { en: 'Checkbox → switch', fr: 'Checkbox → interrupteur' } },
-                  },
-                  {
-                    name: 'statusBadge',
-                    type: 'checkbox',
-                    label: { en: 'Status badges', fr: 'Badges de statut' },
-                    defaultValue: true,
-                    admin: { width: '33%', description: { en: 'Select → colored pills', fr: 'Select → pilules colorées' } },
-                  },
-                  {
-                    name: 'rating',
-                    type: 'checkbox',
-                    label: { en: 'Star ratings', fr: 'Notes étoiles' },
-                    defaultValue: true,
-                    admin: { width: '33%', description: { en: 'Number → stars', fr: 'Number → étoiles' } },
-                  },
-                ],
-              },
-              {
-                type: 'row',
-                fields: [
-                  {
-                    name: 'imagePreview',
-                    type: 'checkbox',
-                    label: { en: 'Image previews', fr: 'Aperçus images' },
-                    defaultValue: true,
-                    admin: { width: '50%', description: { en: 'Upload → inline preview', fr: 'Upload → aperçu inline' } },
-                  },
-                  {
-                    name: 'relationCard',
-                    type: 'checkbox',
-                    label: { en: 'Relation cards', fr: 'Cartes relation' },
-                    defaultValue: true,
-                    admin: { width: '50%', description: { en: 'Relationship → card preview', fr: 'Relationship → carte aperçu' } },
-                  },
-                ],
               },
             ],
           },
@@ -895,47 +743,22 @@ export function createAdminUiProSettingsGlobal(
 }
 
 /**
- * Who may write the settings global.
+ * Who may write the settings global, when the host gives no `access.settings`.
  *
- * Two layers:
- *
- * 1. The caller must belong to the admin user collection. Without this, a
- *    member of ANY other auth collection — a front-office customer with a
- *    normal signup — reached branch 4 of `resolvePermissions` ("authenticated
- *    but no recognised role → full access") and could POST
- *    `/api/globals/aup-settings`: notification webhooks pointed at their own
- *    server, login-page branding rewritten into a credential-phishing page,
- *    custom theme CSS injected on every admin page. The globals REST route is
- *    not admin-only; it evaluates this rule and nothing else.
- * 2. The plugin's RBAC, WITH `pluginConfig` so a host-provided
- *    `access.permissions` resolver is actually consulted.
- *
- * The generous branch-4 fallback for an admin account without a recognised
- * role is kept — that is the documented behaviour for setups without RBAC —
- * it simply no longer applies to a principal from another collection.
+ * 1. The caller belongs to the admin user collection — `req.user` alone is also
+ *    true for a member of any other auth collection.
+ * 2. That collection's `access.admin`, if any, lets them into the panel. The
+ *    globals REST route does not check it by itself.
+ * 3. The plugin's RBAC grants `settings`, the host's `access.permissions`
+ *    resolver being awaited.
  */
-function defaultUpdateAccess({ req }: { req: any }, pluginConfig?: AdminUiProConfig): boolean {
-  if (!req.user) return false
+async function defaultUpdateAccess(
+  { req }: { req: any },
+  pluginConfig?: AdminUiProConfig,
+): Promise<boolean> {
   if (!isAdminCollectionUser(req)) return false
+  if (!(await passesAdminAccess(req))) return false
 
-  // Use RBAC system to determine settings access
-  const permissions = resolvePermissions(req.user, pluginConfig)
+  const permissions = await resolvePermissionsAsync(req.user, pluginConfig)
   return hasPermission(permissions, 'settings', 'edit')
-}
-
-function moduleToggle(
-  name: string,
-  label: string | Record<string, string>,
-  configValue: false | object | undefined,
-) {
-  return {
-    name,
-    type: 'checkbox' as const,
-    label,
-    defaultValue: configValue !== false,
-    admin: {
-      width: '33%',
-      readOnly: configValue === false,
-    },
-  }
 }

@@ -9,8 +9,10 @@ import { withAupErrorBoundary } from '../../utils/ErrorBoundary.js'
  * Toggle switch — replaces the default checkbox with a visual switch.
  * Uses Payload's useField hook for data binding.
  */
-const ToggleFieldInner: React.FC<{ path: string; field: { label?: string | Record<string, string>; admin?: { description?: string | Record<string, string> } } }> = ({ path, field }) => {
-  const { value, setValue } = useField<boolean>({ path })
+const ToggleFieldInner: React.FC<{ path: string; readOnly?: boolean; field: { label?: string | Record<string, string>; admin?: { description?: string | Record<string, string>; readOnly?: boolean } } }> = ({ path, field, readOnly }) => {
+  const { value, setValue, disabled } = useField<boolean>({ path })
+  // `admin.readOnly` reaches a custom component through the field config only.
+  const locked = Boolean(readOnly || field.admin?.readOnly || disabled)
   const label = resolveLabel(field.label)
   const description = resolveLabel(field.admin?.description)
 
@@ -40,9 +42,11 @@ const ToggleFieldInner: React.FC<{ path: string; field: { label?: string | Recor
         role="switch"
         aria-checked={!!value}
         aria-labelledby={label ? labelId : undefined}
+        disabled={locked}
         onClick={() => setValue(!value)}
         style={{
           ...trackStyle,
+          ...(locked && lockedStyle),
           backgroundColor: value
             ? 'var(--theme-success-500)'
             : 'var(--theme-elevation-200)',
@@ -92,6 +96,8 @@ const trackStyle: React.CSSProperties = {
   transition: 'background-color 0.2s ease',
   padding: 0,
 }
+
+const lockedStyle: React.CSSProperties = { cursor: 'default', opacity: 0.55 }
 
 const thumbStyle: React.CSSProperties = {
   position: 'absolute',

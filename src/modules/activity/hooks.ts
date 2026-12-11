@@ -1,5 +1,6 @@
 import type { CollectionAfterChangeHook, CollectionAfterDeleteHook } from 'payload'
 import { SENSITIVE_FIELDS } from '../../types.js'
+import { tracksFieldNames } from './settings.js'
 import { executeNotificationRules } from './notificationRules.js'
 import type { NotificationRule, NotificationEvent } from './notificationRules.js'
 import type { WebhookFetchOptions } from '../../utils/ssrf.js'
@@ -11,6 +12,8 @@ export interface ActivityHookOptions {
   userCollectionSlug?: string
   /** Internal hosts the plugin config explicitly allows as webhook targets. */
   webhookAllowedHosts?: string[]
+  /** `activity.trackFields`, used while the settings global holds no value. */
+  trackFields?: boolean
 }
 
 /**
@@ -31,9 +34,40 @@ function relationUserId(
   return user.id
 }
 
+/** How long the autosaves of one editor on one document share a journal entry. */
+const AUTOSAVE_GROUP_MS = 10 * 60_000
+
+interface AutosaveGroup {
+  logId: number | string
+  editor: string
+  expires: number
+  docTitle: string
+  changedFields: string[]
+}
+
+// Per server instance, like presence: several instances write a few more
+// entries, never fewer.
+const autosaveGroups = new Map<string, AutosaveGroup>()
+
+/**
+ * An autosave of a draft. Payload hands the hook no flag, only the request's
+ * query string — which any client can set, so it counts only where the
+ * collection really autosaves and the write did not publish anything.
+ */
+function isAutosave(
+  req: { query?: Record<string, unknown> },
+  collection: { versions?: unknown } | undefined,
+  doc: Record<string, unknown>,
+): boolean {
+  const flag = req.query?.autosave
+  const versions = collection?.versions as { drafts?: { autosave?: unknown } } | undefined
+  return (flag === 'true' || flag === true) && Boolean(versions?.drafts?.autosave) && doc._status === 'draft'
+}
+
 /**
  * Create afterChange hook for activity logging.
- * Logs create and update actions with changed field names.
+ * Logs create and update actions with changed field names. The autosaves of one
+ * editor are grouped into one entry, which also fires the notification rules once.
  *
  * Security:
  * - Never logs values — only field names
@@ -45,7 +79,7 @@ export function createAfterChangeHook(
   collectionSlug: string,
   options?: ActivityHookOptions,
 ): CollectionAfterChangeHook {
-  return async ({ doc, previousDoc, operation, req }) => {
+  return async ({ collection, doc, previousDoc, operation, req }) => {
     // Don't log if no user (system operations) or if logging the log itself
     if (!req.user) return doc
     if (collectionSlug === logCollectionSlug) return doc
@@ -53,7 +87,11 @@ export function createAfterChangeHook(
     try {
       // Determine which fields changed (for updates)
       let changedFields: string[] = []
-      if (operation === 'update' && previousDoc) {
+      if (
+        operation === 'update' &&
+        previousDoc &&
+        (await tracksFieldNames(req.payload as never, options?.trackFields ?? true))
+      ) {
         changedFields = getChangedFields(previousDoc, doc)
       }
 
@@ -63,7 +101,32 @@ export function createAfterChangeHook(
       const timestamp = new Date().toISOString()
       const action = operation === 'create' ? 'create' : 'update'
 
-      await req.payload.create({
+      const groupKey = `${logCollectionSlug}:${collectionSlug}:${doc.id}`
+      const editor = `${req.user.collection}:${req.user.id}`
+      const autosave = operation === 'update' && isAutosave(req as never, collection, doc)
+      const group = autosaveGroups.get(groupKey)
+
+      if (autosave && group && group.editor === editor && Date.now() < group.expires) {
+        const merged = [...new Set([...group.changedFields, ...changedFields])]
+        if (merged.length === group.changedFields.length && docTitle === group.docTitle) return doc
+        try {
+          await req.payload.update({
+            collection: logCollectionSlug,
+            id: group.logId,
+            data: { changedFields: merged, docTitle },
+            overrideAccess: true,
+          })
+          group.changedFields = merged
+          group.docTitle = docTitle
+          return doc
+        } catch {
+          // The entry is gone (purged): write a new one below.
+        }
+      }
+      // Anything else closes the group: the next autosave gets its own entry.
+      autosaveGroups.delete(groupKey)
+
+      const entry = await req.payload.create({
         collection: logCollectionSlug,
         data: {
           user: relationUserId(req, options),
@@ -78,6 +141,20 @@ export function createAfterChangeHook(
         // Bypass access control — hooks create logs internally
         overrideAccess: true,
       })
+
+      if (autosave && entry) {
+        const now = Date.now()
+        for (const [key, open] of autosaveGroups) {
+          if (open.expires <= now) autosaveGroups.delete(key)
+        }
+        autosaveGroups.set(groupKey, {
+          logId: (entry as { id: number | string }).id,
+          editor,
+          expires: now + AUTOSAVE_GROUP_MS,
+          docTitle,
+          changedFields,
+        })
+      }
 
       // Fire notification rules (fire-and-forget, never blocks)
       fireNotificationRulesFromSettings(req.payload, {
@@ -107,6 +184,8 @@ export function createAfterDeleteHook(
   return async ({ doc, req }) => {
     if (!req.user) return doc
     if (collectionSlug === logCollectionSlug) return doc
+
+    autosaveGroups.delete(`${logCollectionSlug}:${collectionSlug}:${doc.id}`)
 
     try {
       const docTitle = extractTitle(doc)
@@ -207,7 +286,7 @@ function fireNotificationRulesFromSettings(
 
   // Otherwise fetch settings async and fire rules when ready
   payload
-    .findGlobal({ slug: 'aup-settings', depth: 0 })
+    .findGlobal({ slug: 'aup-settings', depth: 0, overrideAccess: true })
     .then((settings: any) => {
       const rawRules = settings?.activityConfig?.notificationRules
       const rules: NotificationRule[] = Array.isArray(rawRules)

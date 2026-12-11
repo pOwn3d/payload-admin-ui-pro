@@ -17,6 +17,7 @@ import { ActivityAnalytics } from '../activity/ActivityAnalytics.js'
 import { useAupT } from '../../utils/useTranslation.js'
 import { fetchSettings } from '../../utils/settingsCache.js'
 import { getRegisteredWidgets, type WidgetDefinition } from './widgetRegistry.js'
+import { VALIDATION_LIMITS } from '../../utils/validationLimits.js'
 
 const BUILT_IN_WIDGETS: Record<string, React.FC<any>> = {
   stats: StatsWidget,
@@ -58,6 +59,9 @@ export const DashboardClient: React.FC = () => {
   const [dashSubtitle, setDashSubtitle] = useState('')
   const [customWidgets, setCustomWidgets] = useState<WidgetDefinition[]>([])
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // `null`: the last write passed. A string: it failed, with the server's reason if any.
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const writeSeqRef = useRef(0)
 
   // Load registered custom widgets on mount
   useEffect(() => {
@@ -120,23 +124,43 @@ export const DashboardClient: React.FC = () => {
     return () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current) }
   }, [])
 
+  /** Send a write and report its outcome; only the latest one speaks. */
+  const writeLayout = useCallback(async (init: RequestInit): Promise<boolean> => {
+    const seq = ++writeSeqRef.current
+    let failure: string | null = null
+    try {
+      const res = await fetch('/api/admin-ui-pro/dashboard', { credentials: 'include', ...init })
+      if (!res.ok) {
+        const body = await res.json().catch(() => null)
+        failure = typeof body?.error === 'string' ? body.error : `HTTP ${res.status}`
+      }
+    } catch {
+      failure = ''
+    }
+    if (seq === writeSeqRef.current) setSaveError(failure)
+    return failure === null
+  }, [])
+
   const saveLayout = useCallback((newWidgets: WidgetInstance[]) => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
     saveTimerRef.current = setTimeout(() => {
       const layout: DashboardLayout = { widgets: newWidgets, version: 1 }
-      fetch('/api/admin-ui-pro/dashboard', {
-        method: 'PATCH', credentials: 'include',
+      writeLayout({
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ layout }),
-      }).catch(() => {})
+      })
     }, 500)
-  }, [])
+  }, [writeLayout])
 
   const resetLayout = useCallback(() => {
     setWidgets(DEFAULT_LAYOUT)
     setHasCustomLayout(false)
-    fetch('/api/admin-ui-pro/dashboard', { method: 'DELETE', credentials: 'include' }).catch(() => {})
-  }, [])
+    writeLayout({ method: 'DELETE' }).then((ok) => {
+      // The saved layout is still there: keep the button to try again.
+      if (!ok) setHasCustomLayout(true)
+    })
+  }, [writeLayout])
 
   const addWidget = useCallback((slug: string) => {
     // Honor defaultSize from custom widget registration when present
@@ -149,8 +173,8 @@ export const DashboardClient: React.FC = () => {
       widget: slug,
       x: 0,
       y: maxY,
-      w: defaultW,
-      h: defaultH,
+      w: clamp(defaultW, MAX_W),
+      h: clamp(defaultH, MAX_H),
     }
     const updated = [...widgets, newWidget]
     setWidgets(updated)
@@ -281,6 +305,12 @@ export const DashboardClient: React.FC = () => {
         </div>
       </header>
 
+      {saveError !== null && (
+        <div role="alert" style={saveErrorStyle}>
+          {t('dashboardSaveFailed')}{saveError && ` (${saveError})`}
+        </div>
+      )}
+
       {/* Widget grid with @dnd-kit */}
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDndEnd}>
         <SortableContext items={widgets.map((w) => w.id)} strategy={rectSortingStrategy}>
@@ -327,8 +357,10 @@ const ROW_HEIGHT = 90
 const GRID_GAP = 16
 const MIN_W = 2
 const MIN_H = 1
-const MAX_W = 12
-const MAX_H = 8
+const MAX_W = VALIDATION_LIMITS.maxWidgetWidth
+const MAX_H = VALIDATION_LIMITS.maxWidgetHeight
+
+const clamp = (size: number, max: number) => Math.min(max, Math.max(1, size))
 
 /** Sortable widget wrapper using @dnd-kit */
 const SortableWidget: React.FC<{
@@ -474,6 +506,12 @@ const SortableWidget: React.FC<{
       )}
     </div>
   )
+}
+
+const saveErrorStyle: React.CSSProperties = {
+  marginBottom: '1rem', padding: '10px 14px', borderRadius: 'var(--aup-radius-md)',
+  border: '1px solid var(--theme-error-500)', background: 'var(--theme-error-50)',
+  color: 'var(--theme-text)', fontSize: '13px',
 }
 
 const editControlsStyle: React.CSSProperties = {

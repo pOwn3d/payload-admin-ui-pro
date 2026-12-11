@@ -1,6 +1,8 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
+import { useConfig, useListQuery } from '@payloadcms/ui'
+import { mergeListSearchAndWhere } from 'payload/shared'
 import { CustomListView } from './CustomListView.js'
 import type { ViewMode } from './types.js'
 import { withAupErrorBoundary } from '../../utils/ErrorBoundary.js'
@@ -11,12 +13,17 @@ import { withAupErrorBoundary } from '../../utils/ErrorBoundary.js'
  * 1. Window registry (populated by ListViewsInitializer)
  * 2. Fallback: reads directly from data-list-views-config data attribute
  *
+ * Hands the view the list's own filter, search and sort, as Payload reads them
+ * from the URL.
+ *
  * Uses state + effect to handle timing: the registry may not be populated
  * at first render since ListViewsInitializer runs in a useEffect.
  */
 const CustomListViewWrapperInner: React.FC = () => {
   const slug = extractCollectionSlug()
   const [config, setConfig] = useState<ListViewConfigEntry | null>(null)
+  const query = useListQuery()?.query
+  const { getEntityConfig } = useConfig()
 
   useEffect(() => {
     if (!slug) return
@@ -60,6 +67,18 @@ const CustomListViewWrapperInner: React.FC = () => {
 
   if (!slug || !config) return null
 
+  const collectionConfig = getEntityConfig({ collectionSlug: slug as never })
+  // A copy: the merge appends to the `and` array it is given.
+  const filter = query?.where ? structuredClone(query.where) : undefined
+  const where = collectionConfig
+    ? mergeListSearchAndWhere({
+        collectionConfig: collectionConfig as never,
+        search: query?.search as string,
+        where: filter,
+      })
+    : filter
+  const sort = [query?.sort].flat().filter(Boolean).join(',')
+
   return (
     <CustomListView
       collection={slug}
@@ -68,6 +87,9 @@ const CustomListViewWrapperInner: React.FC = () => {
       cardConfig={config.cardConfig}
       kanbanConfig={config.kanbanConfig}
       calendarConfig={config.calendarConfig}
+      where={where as Record<string, unknown> | undefined}
+      sort={sort || undefined}
+      timestamps={(collectionConfig as { timestamps?: boolean } | undefined)?.timestamps !== false}
     />
   )
 }

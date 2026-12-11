@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
+import { useDocumentInfo } from '@payloadcms/ui'
 import { useAupT } from '../../utils/useTranslation.js'
 import { withAupErrorBoundary } from '../../utils/ErrorBoundary.js'
 
@@ -14,52 +15,42 @@ interface TimelineEntry {
 
 /**
  * Document timeline — shows modification history for the current document.
- * Injected via afterDocument or as a field UI component.
- * Reads from activity-log filtered by collection + docId.
+ * Mounted in the edit view (`beforeDocumentControls`). Reads the activity log
+ * filtered by collection + document id on the server, so a document keeps its
+ * history however much was written since.
  */
 const DocumentTimelineInner: React.FC = () => {
   const t = useAupT()
+  const { id, collectionSlug } = useDocumentInfo()
   const [entries, setEntries] = useState<TimelineEntry[]>([])
-  const [loading, setLoading] = useState(true)
   const [collapsed, setCollapsed] = useState(true)
 
   useEffect(() => {
-    // Extract collection + docId from URL
-    const match = window.location.pathname.match(/\/admin\/collections\/([^/]+)\/(\d+)/)
-    if (!match) { setLoading(false); return }
+    setEntries([])
+    // No id yet on a document being created.
+    if (id === undefined || !collectionSlug) return
 
-    const collection = match[1]
-    const docId = match[2]
-
-    fetch(`/api/admin-ui-pro/activity?collection=${collection}&limit=20`, {
-      credentials: 'include',
-    })
+    let stale = false
+    const query = new URLSearchParams({ collection: collectionSlug, docId: String(id), limit: '20' })
+    fetch(`/api/admin-ui-pro/activity?${query}`, { credentials: 'include' })
       .then((res) => res.ok ? res.json() : null)
       .then((data) => {
-        if (data?.docs) {
-          const filtered = data.docs
-            .filter((d: any) => String(d.docId) === docId)
-            .map((d: any) => ({
-              id: d.id,
-              userName: d.userName || 'Unknown',
-              action: d.action || 'update',
-              changedFields: d.changedFields || [],
-              timestamp: d.timestamp || d.createdAt || '',
-            }))
-          setEntries(filtered)
-        }
+        if (stale || !data?.docs) return
+        setEntries(
+          data.docs.map((d: any) => ({
+            id: d.id,
+            userName: d.userName || 'Unknown',
+            action: d.action || 'update',
+            changedFields: d.changedFields || [],
+            timestamp: d.timestamp || d.createdAt || '',
+          })),
+        )
       })
       .catch(() => {})
-      .finally(() => setLoading(false))
-  }, [])
+    return () => { stale = true }
+  }, [id, collectionSlug])
 
-  // Don't render on create pages or non-document pages
-  if (typeof window !== 'undefined' && !window.location.pathname.match(/\/admin\/collections\/[^/]+\/\d+/)) {
-    return null
-  }
-
-  if (loading) return null
-  if (entries.length === 0 && !loading) return null
+  if (entries.length === 0) return null
 
   return (
     <div style={containerStyle}>

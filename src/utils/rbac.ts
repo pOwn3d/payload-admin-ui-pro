@@ -77,28 +77,78 @@ const ADMIN_ROLES = new Set(
 
 // ─── Resolve Permissions ────────────────────────────────────────────────────
 
-/**
- * A custom `access.permissions` resolver that throws falls back to the ADMIN
- * preset — the most permissive one. Say so out loud instead of failing open in
- * silence.
- */
+/** A failing `access.permissions` resolver denies: say why, or nobody will find out. */
 function warnResolverFailed(err: unknown): void {
   const message = err instanceof Error ? err.message : String(err)
   console.warn(
-    `[admin-ui-pro] access.permissions resolver threw (${message}); ` +
-      'falling back to role-based defaults, which grant admin access when no ' +
-      'role matches. Note the resolver receives the user object itself, not { user }.',
+    `[admin-ui-pro] access.permissions resolver failed (${message}); access is refused. ` +
+      'Note the resolver receives the user object itself, not { user }.',
   )
+}
+
+/**
+ * Does the user document say anything about roles? An empty `role` does not; a
+ * `roles` list does, even empty, and so does a `role` that is not a string.
+ */
+function hasRoleInformation(user: any): boolean {
+  const { role, roles } = user
+  if (typeof role === 'string' ? role.trim() : role !== undefined && role !== null) return true
+  return roles !== undefined && roles !== null
+}
+
+/**
+ * Preset of the user's role. The admin preset applies to an account carrying no
+ * role information at all; a role this plugin does not know gets the lowest one.
+ */
+function rolePermissions(user: any): AupPermissions {
+  if (!hasRoleInformation(user)) return ADMIN_PERMISSIONS
+  const role = getPrimaryRole(user)
+  return (role && ROLE_DEFAULTS[role]) || USER_PERMISSIONS
+}
+
+/**
+ * Turn what the resolver returned into permissions. Omitted modules keep their
+ * admin value, except `settings`, which then follows the role.
+ */
+function fromResolver(user: any, result: unknown): AupPermissions {
+  if (!result || typeof result !== 'object') {
+    warnResolverFailed(new Error('it did not return an object'))
+    return USER_PERMISSIONS
+  }
+  return { ...ADMIN_PERMISSIONS, settings: rolePermissions(user).settings, ...result }
+}
+
+function getResolver(pluginConfig?: { access?: unknown }): PermissionsCallback | undefined {
+  const callback = (pluginConfig?.access as { permissions?: unknown } | undefined)?.permissions
+  return typeof callback === 'function' ? (callback as PermissionsCallback) : undefined
+}
+
+const levelRank = (value: unknown): number =>
+  value === true || value === 'edit' ? 2 : value === 'view' ? 1 : 0
+
+/** `user.aupPermissions` can only lower what the role or the resolver grants. */
+function narrow(base: AupPermissions, user: any): AupPermissions {
+  const override = user.aupPermissions
+  if (!override || typeof override !== 'object') return base
+
+  const result: Record<string, PermissionLevel | undefined> = { ...base }
+  for (const [module, value] of Object.entries(override)) {
+    if (value !== undefined && levelRank(value) < levelRank(result[module])) {
+      result[module] = levelRank(value) === 1 ? 'view' : false
+    }
+  }
+  return result as AupPermissions
 }
 
 /**
  * Determine the effective AUP permissions for a user.
  *
- * Priority:
- * 1. `user.aupPermissions` — explicit per-user override
- * 2. `pluginConfig.access?.permissions(user)` — project-level callback
- * 3. Role-based defaults from `user.role` or `user.roles`
- * 4. Fallback: admin-level access (generous default for setups without roles)
+ * 1. `pluginConfig.access?.permissions(user)` — project-level callback, or
+ *    else the role-based defaults from `user.role` / `user.roles`
+ * 2. narrowed by `user.aupPermissions`, which never raises a level
+ *
+ * A resolver that throws is refused, and so is an async one here: use
+ * `resolvePermissionsAsync` to await it.
  */
 export function resolvePermissions(
   user: any,
@@ -106,39 +156,21 @@ export function resolvePermissions(
 ): AupPermissions {
   if (!user) return USER_PERMISSIONS
 
-  // 1. Per-user override stored on the user document
-  if (user.aupPermissions && typeof user.aupPermissions === 'object') {
-    return { ...ADMIN_PERMISSIONS, ...user.aupPermissions }
-  }
+  const resolver = getResolver(pluginConfig)
+  if (!resolver) return narrow(rolePermissions(user), user)
 
-  // 2. Plugin-level custom resolver (sync result only — async handled by resolvePermissionsAsync)
-  if (pluginConfig?.access && 'permissions' in pluginConfig.access) {
-    const cb = (pluginConfig.access as any).permissions
-    if (typeof cb === 'function') {
-      try {
-        const result = cb(user)
-        // Only use if it's a plain object (not a Promise)
-        if (result && typeof result === 'object' && typeof result.then !== 'function') {
-          return { ...ADMIN_PERMISSIONS, ...result }
-        }
-      } catch (err) {
-        // The fallback below is ADMIN_PERMISSIONS, so a resolver that throws
-        // grants MORE than intended, not less. Swallowing that silently made
-        // the mistake undetectable — the README's own example used to be
-        // written `({ user }) => ...`, which throws on every call.
-        warnResolverFailed(err)
-      }
+  try {
+    const result: unknown = resolver(user)
+    if (typeof (result as PromiseLike<unknown> | null)?.then === 'function') {
+      Promise.resolve(result).catch(() => {})
+      warnResolverFailed(new Error('it is async: use resolvePermissionsAsync'))
+      return USER_PERMISSIONS
     }
+    return narrow(fromResolver(user, result), user)
+  } catch (err) {
+    warnResolverFailed(err)
+    return USER_PERMISSIONS
   }
-
-  // 3. Role-based defaults
-  const role = getPrimaryRole(user)
-  if (role && ROLE_DEFAULTS[role]) {
-    return ROLE_DEFAULTS[role]!
-  }
-
-  // 4. Fallback — authenticated but no recognized role → full access
-  return ADMIN_PERMISSIONS
 }
 
 /**
@@ -151,28 +183,15 @@ export async function resolvePermissionsAsync(
 ): Promise<AupPermissions> {
   if (!user) return USER_PERMISSIONS
 
-  // 1. Per-user override
-  if (user.aupPermissions && typeof user.aupPermissions === 'object') {
-    return { ...ADMIN_PERMISSIONS, ...user.aupPermissions }
-  }
+  const resolver = getResolver(pluginConfig)
+  if (!resolver) return narrow(rolePermissions(user), user)
 
-  // 2. Plugin-level custom resolver (supports async)
-  if (pluginConfig?.access && 'permissions' in pluginConfig.access) {
-    const cb = (pluginConfig.access as any).permissions
-    if (typeof cb === 'function') {
-      try {
-        const result = await cb(user)
-        if (result && typeof result === 'object') {
-          return { ...ADMIN_PERMISSIONS, ...result }
-        }
-      } catch (err) {
-        warnResolverFailed(err)
-      }
-    }
+  try {
+    return narrow(fromResolver(user, await resolver(user)), user)
+  } catch (err) {
+    warnResolverFailed(err)
+    return USER_PERMISSIONS
   }
-
-  // 3 & 4 — same as sync
-  return resolvePermissions(user, undefined)
 }
 
 // ─── Permission Check ───────────────────────────────────────────────────────
@@ -244,16 +263,8 @@ export function getPrimaryRole(user: any): string | null {
  * audit trail.
  */
 export function isAdminRole(user: any): boolean | null {
-  if (!user) return null
+  if (!user || !hasRoleInformation(user)) return null
 
   const role = getPrimaryRole(user)
-  if (role) return ADMIN_ROLES.has(role)
-
-  // Nothing usable came out. A `roles` value that is present but empty or
-  // malformed still means the host declares roles and this account holds none
-  // we recognise → deny (the previous `Array.isArray(...) && includes(...)`
-  // resolved to false here too). Only the total absence of role information
-  // yields `null`.
-  if (user.roles) return false
-  return null
+  return role !== null && ADMIN_ROLES.has(role)
 }

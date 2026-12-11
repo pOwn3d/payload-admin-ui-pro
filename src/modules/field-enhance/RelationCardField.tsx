@@ -1,9 +1,10 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React from 'react'
 // @ts-ignore — @payloadcms/ui is a peer dependency
 import { useField } from '@payloadcms/ui'
 import { withAupErrorBoundary } from '../../utils/ErrorBoundary.js'
+import { imageUrlOf, relatedRefs, useRelatedDoc, type DocRef } from './relatedDocs.js'
 
 /**
  * Relation card field — shows a visual card preview for relationship fields.
@@ -17,70 +18,36 @@ const RelationCardFieldInner: React.FC<{
     relationTo?: string | string[]
   }
 }> = ({ path, field }) => {
-  const { value } = useField<string | { id: string } | null>({ path })
-  const [doc, setDoc] = useState<{ title: string; imageUrl: string | null; url: string } | null>(null)
-
-  const collection = typeof field.relationTo === 'string'
-    ? field.relationTo
-    : Array.isArray(field.relationTo) ? field.relationTo[0] : null
-
-  const docId = typeof value === 'string' ? value : (value as { id: string } | null)?.id
-
-  useEffect(() => {
-    if (!collection || !docId) {
-      setDoc(null)
-      return
-    }
-
-    let mounted = true
-
-    fetch(`/api/${collection}/${docId}?depth=0`, { credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!mounted || !data) return
-
-        const title = data.title || data.name || data.filename || data.email || `#${data.id}`
-        let imageUrl: string | null = null
-
-        // Try to find an image
-        if (typeof data.url === 'string' && isImage(data.url)) {
-          imageUrl = data.url
-        } else if (typeof data.filename === 'string' && isImage(data.filename)) {
-          imageUrl = `/media/${data.filename}`
-        }
-
-        setDoc({
-          title: String(title),
-          imageUrl,
-          url: `/admin/collections/${collection}/${data.id}`,
-        })
-      })
-      .catch(() => {
-        if (mounted) setDoc(null)
-      })
-
-    return () => { mounted = false }
-  }, [collection, docId])
-
-  if (!doc) return null
+  const { value } = useField<unknown>({ path })
 
   return (
-    <a href={doc.url} style={cardStyle}>
-      {doc.imageUrl && (
-        <img src={doc.imageUrl} alt="" style={imgStyle} loading="lazy" />
+    <>
+      {relatedRefs(value, field.relationTo).map(({ collection, id }) => (
+        <RelationCard key={`${collection}:${id}`} collection={collection} id={id} />
+      ))}
+    </>
+  )
+}
+
+const RelationCard: React.FC<DocRef> = ({ collection, id }) => {
+  const doc = useRelatedDoc(collection, id)
+  if (!doc) return null
+
+  const title = doc.title || doc.name || doc.filename || doc.email || `#${doc.id}`
+  const imageUrl = imageUrlOf(doc)
+
+  return (
+    <a href={`/admin/collections/${collection}/${doc.id}`} style={cardStyle}>
+      {imageUrl && (
+        <img src={imageUrl} alt="" style={imgStyle} loading="lazy" />
       )}
       <div style={contentStyle}>
-        <span style={titleStyle}>{doc.title}</span>
+        <span style={titleStyle}>{String(title)}</span>
         <span style={collectionStyle}>{collection}</span>
       </div>
       <span style={arrowStyle}>→</span>
     </a>
   )
-}
-
-function isImage(path: string): boolean {
-  const ext = path.split('.').pop()?.toLowerCase().split('?')[0] || ''
-  return ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'avif'].includes(ext)
 }
 
 const cardStyle: React.CSSProperties = {

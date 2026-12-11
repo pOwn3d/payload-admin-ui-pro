@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
+import { useDocumentInfo } from '@payloadcms/ui'
 import { withAupErrorBoundary } from '../../utils/ErrorBoundary.js'
 
 interface ActiveEditor {
@@ -21,22 +22,20 @@ const STALE_THRESHOLD = 30_000 // 30s
 
 /**
  * Presence indicator — shows colored avatars of other users editing the same document.
- * Uses a simple heartbeat system via Payload preferences.
- * Injected via afterDocControls on document edit pages.
+ * Heartbeat against the in-memory presence endpoints.
+ * Mounted in the edit view (`beforeDocumentControls`).
  */
 const PresenceIndicatorInner: React.FC = () => {
+  const { id, collectionSlug } = useDocumentInfo()
   const [editors, setEditors] = useState<ActiveEditor[]>([])
 
   useEffect(() => {
-    // Detect current document from URL
-    const match = window.location.pathname.match(/\/admin\/collections\/([^/]+)\/([^/]+)/)
-    if (!match) return
+    setEditors([])
+    // No id yet on a document being created.
+    if (id === undefined || !collectionSlug) return
 
-    const collection = match[1]
-    const docId = match[2]
-    if (docId === 'create') return
-
-    const presenceKey = `presence:${collection}:${docId}`
+    const presenceKey = `presence:${collectionSlug}:${id}`
+    const body = JSON.stringify({ key: presenceKey })
 
     // Heartbeat: announce our presence
     const sendHeartbeat = () => {
@@ -44,7 +43,19 @@ const PresenceIndicatorInner: React.FC = () => {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: presenceKey }),
+        body,
+      }).catch(() => {})
+    }
+
+    // `keepalive` lets the request outlive the page. Not `sendBeacon`: it only
+    // POSTs, which this route reads as another heartbeat.
+    const leave = () => {
+      fetch('/api/admin-ui-pro/presence', {
+        method: 'DELETE',
+        credentials: 'include',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body,
       }).catch(() => {})
     }
 
@@ -71,26 +82,27 @@ const PresenceIndicatorInner: React.FC = () => {
         .catch(() => {})
     }
 
+    // Closing the tab runs no React cleanup; coming back from the
+    // back/forward cache runs no effect.
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) sendHeartbeat()
+    }
+    window.addEventListener('pagehide', leave)
+    window.addEventListener('pageshow', onPageShow)
+
     sendHeartbeat()
     fetchPresence()
     const heartbeat = setInterval(sendHeartbeat, HEARTBEAT_INTERVAL)
     const poll = setInterval(fetchPresence, HEARTBEAT_INTERVAL)
 
-    // Announce departure — use sendBeacon for reliability on page unload
     return () => {
       clearInterval(heartbeat)
       clearInterval(poll)
-      const body = JSON.stringify({ key: presenceKey })
-      if (navigator.sendBeacon) {
-        navigator.sendBeacon('/api/admin-ui-pro/presence?_method=DELETE', new Blob([body], { type: 'application/json' }))
-      } else {
-        fetch('/api/admin-ui-pro/presence', {
-          method: 'DELETE', credentials: 'include',
-          headers: { 'Content-Type': 'application/json' }, body,
-        }).catch(() => {})
-      }
+      window.removeEventListener('pagehide', leave)
+      window.removeEventListener('pageshow', onPageShow)
+      leave()
     }
-  }, [])
+  }, [id, collectionSlug])
 
   if (editors.length <= 1) return null // Only show when multiple editors
 

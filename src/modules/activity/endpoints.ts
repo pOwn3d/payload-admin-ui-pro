@@ -1,7 +1,8 @@
 import type { Endpoint } from 'payload'
 import { rateLimit, rateLimitResponse, userRateLimitKey } from '../../utils/security.js'
 import { isAdminRole } from '../../utils/rbac.js'
-import { isAdminCollectionUser } from '../../utils/userCollection.js'
+import { resolveRetentionDays } from './settings.js'
+import { isAdminCollectionUser, passesAdminAccess } from '../../utils/userCollection.js'
 import { canAccessActivityLog } from './collection.js'
 import { purgeExpiredActivity } from './retention.js'
 
@@ -9,7 +10,7 @@ import { purgeExpiredActivity } from './retention.js'
  * Activity log API endpoints.
  *
  * GET /api/admin-ui-pro/activity — fetch recent activity entries
- *   Query params: limit (default 20, max 100), page, collection, action
+ *   Query params: limit (default 20, max 100), page, collection, docId, action
  *
  * DELETE /api/admin-ui-pro/activity/cleanup — delete entries older than retentionDays
  *
@@ -35,7 +36,8 @@ import { purgeExpiredActivity } from './retention.js'
  *   `userName` — which is the administrator's e-mail address — plus who was
  *   editing what, live. The POST let the same account register ITSELF as an
  *   editor on any document, displaying its e-mail in the admin's "X is editing"
- *   banner.
+ *   banner. Membership of that collection is not enough either: the caller must
+ *   pass its `access.admin` and be able to read the document named by the key.
  */
 
 /**
@@ -58,6 +60,35 @@ function forbidden() {
     status: 403,
     headers: { 'Content-Type': 'application/json' },
   })
+}
+
+/**
+ * May this caller know who is editing the document a presence key names?
+ * Asked of the host's own rules: the panel's `access.admin`, then the
+ * document's read access.
+ */
+async function canSeeDocument(req: any, key: string): Promise<boolean> {
+  if (!(await passesAdminAccess(req))) return false
+
+  const [, slug, rawId] = key.split(':') as [string, string, string]
+  const collections = req.payload.collections ?? {}
+  if (!Object.hasOwn(collections, slug)) return false
+
+  const idType = collections[slug].customIDType ?? req.payload.db?.defaultIDType
+  try {
+    const doc = await req.payload.findByID({
+      collection: slug,
+      id: idType === 'number' ? Number(rawId) : rawId,
+      depth: 0,
+      disableErrors: true,
+      overrideAccess: false,
+      req,
+      trash: true,
+    })
+    return Boolean(doc)
+  } catch {
+    return false
+  }
 }
 
 // In-memory presence store (per-server instance)
@@ -116,10 +147,12 @@ export function createActivityEndpoints(
           const limit = Math.min(Number(url.searchParams.get('limit')) || 20, 100)
           const page = Number(url.searchParams.get('page')) || 1
           const filterCollection = url.searchParams.get('collection')
+          const filterDocId = url.searchParams.get('docId')
           const filterAction = url.searchParams.get('action')
 
           const where: Record<string, { equals: string }> = {}
           if (filterCollection) where.collection = { equals: filterCollection }
+          if (filterDocId) where.docId = { equals: filterDocId }
           if (filterAction) where.action = { equals: filterAction }
 
           const result = await req.payload.find({
@@ -188,7 +221,7 @@ export function createActivityEndpoints(
           const { deleted, cutoffDate } = await purgeExpiredActivity({
             payload: req.payload as never,
             logCollectionSlug,
-            retentionDays,
+            retentionDays: await resolveRetentionDays(req.payload as never, retentionDays),
           })
 
           return new Response(
@@ -225,6 +258,8 @@ export function createActivityEndpoints(
           })
         }
 
+        if (!(await canSeeDocument(req, key))) return forbidden()
+
         const editors = presenceStore.get(key)
         const list = editors
           ? Array.from(editors.entries()).map(([userId, data]) => ({
@@ -259,9 +294,11 @@ export function createActivityEndpoints(
             return new Response(JSON.stringify({ error: 'Missing key' }), { status: 400 })
           }
 
+          if (!(await canSeeDocument(req, key))) return forbidden()
+
           if (!presenceStore.has(key)) presenceStore.set(key, new Map())
           presenceStore.get(key)!.set(String(req.user.id), {
-            userName: (req.user as any).email || (req.user as any).name || `User ${req.user.id}`,
+            userName: (req.user as any).name || (req.user as any).email || `User ${req.user.id}`,
             lastSeen: Date.now(),
           })
 

@@ -29,11 +29,11 @@ describe('resolvePermissions', () => {
     expect(resolvePermissions({ roles: [{ value: 'Editor' }] }).dashboard).toBe('view')
   })
 
-  it('falls back to the admin preset for an authenticated user with no known role', () => {
+  it('falls back to the admin preset only for a user with no role information', () => {
     // Documented, deliberate: setups without RBAC must keep working. The test
     // pins it so the fallback cannot drift silently.
     expect(resolvePermissions({ id: '1' }).settings).toBe(true)
-    expect(resolvePermissions({ id: '1', role: 'unheard-of' }).settings).toBe(true)
+    expect(resolvePermissions({ id: '1', role: 'unheard-of' }).settings).toBe(false)
   })
 
   it('honours a per-user override stored on the document', () => {
@@ -49,15 +49,14 @@ describe('resolvePermissions', () => {
     expect(cb).toHaveBeenCalledWith(user)
   })
 
-  it('warns instead of failing open in silence when the resolver throws', () => {
-    // The fallback is the ADMIN preset, so a broken resolver grants MORE than
-    // intended. Swallowing the error made that undetectable.
+  it('refuses, and warns, when the resolver throws', () => {
+    // Swallowing the error would make a broken resolver undetectable.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const p = resolvePermissions(
       { id: '1' },
       { access: { permissions: (({ user }: any) => ({ settings: user.role })) as any } },
     )
-    expect(p.settings).toBe(true)
+    expect(p.settings).toBe(false)
     expect(warn).toHaveBeenCalledOnce()
     expect(String(warn.mock.calls[0]![0])).toContain('[admin-ui-pro]')
   })
@@ -80,7 +79,7 @@ describe('resolvePermissionsAsync', () => {
     expect(p.settings).toBe(false)
   })
 
-  it('warns and falls back when the async resolver rejects', async () => {
+  it('warns and refuses when the async resolver rejects', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const p = await resolvePermissionsAsync(
       { id: '1', role: 'editor' },

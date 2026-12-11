@@ -1,8 +1,73 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.0] - 2026-12-11
+
+**Requirements raised — check them before updating.** `payload` and `@payloadcms/ui` must be
+`>=3.90.0 <4` (was `^3.79.1`), React and `react-dom` `^19.0.1` (React 18 is no longer accepted, as
+`@payloadcms/ui` already required 19), and Node `>=20.9.0` (was `^18.20.2 || >=20.9.0`). Payload
+releases before `3.90.0` carry published security advisories. No schema change comes with this.
+
+**`VersionDiff` is removed — regenerate your import map** (`payload generate:importmap`). The panel
+called a route that does not exist, so it never showed; use Payload's **Versions** tab to compare
+and restore. The `./client` export is gone.
+
+**Behaviour change — check who can open Settings → Admin UI Pro after updating.** Writing the
+settings is now refused to accounts that could do it before:
+
+- accounts whose role is not `admin` or `superadmin` — including custom names such as `owner` or
+  `manager`. Grant them with `access.permissions` returning `{ settings: true }`, or with
+  `access.settings`. Only an account with no role information at all keeps the previous fallback;
+- accounts the admin collection's `access.admin` keeps out of the panel;
+- everyone, while an `access.permissions` resolver throws or rejects. An async resolver is now
+  awaited by the settings rules.
+
+**The journal settings of the panel now apply — check Retention (days) before updating.** It drives
+the purge from now on, instead of `activity.retentionDays` in your code, which is only its default.
+
+**Schema change.** The **Active Modules**, **List Views** and **Field Enhancements** settings, which
+nothing read, are removed from the `aup-settings` global. See the README, *Upgrading*, for the
+migration. The plugin config is unchanged.
+
+### Security
+
+- Tightened who can write the settings and who can read notification webhook URLs; webhook URLs are
+  no longer part of the exported configuration. Updating is recommended.
+- `user.aupPermissions` can only lower a permission level, no longer raise it.
+- Activity log entries can no longer be deleted through the API; only the retention purge removes
+  them.
+- The development script that resets a demo site is no longer part of the published package.
+- Presence now asks for panel access and read access to the document, and shows a name rather than
+  an e-mail address when the account has one. Updating is recommended.
 
 ### Fixed
+
+- **The document history shows the entries of the open document**, however many other documents were
+  edited since, and also with text ids (MongoDB, UUID, custom ids). `GET /admin-ui-pro/activity`
+  accepts `docId`.
+- **Autosaves no longer flood the activity log and the webhooks.** The autosaves of one editor on
+  one document share one entry for 10 minutes, and the notification rules fire once for it.
+- **Leaving a document removes you from its presence list**, including when the tab is closed; the
+  departure used to count as a new heartbeat.
+- **Kanban and calendar show more than 20 documents.** The calendar loads the month on screen, the
+  kanban each status column with its total and **Load more**, with the columns taken from the options
+  of the status field. `+N` on a calendar day now unfolds it.
+- **The alternative list views and the CSV export follow the search, filters and sort of the list**,
+  and the search and filter controls are no longer hidden.
+- **Retention (days)** set in the panel is used by the scheduled purge and the cleanup endpoint, and
+  its description no longer promises an automatic deletion when no purge is scheduled.
+- **Track changed field names**, unchecked, records no field name. `activity.trackFields` is now read
+  as its default.
+- The settings of a module turned off in code are no longer shown, and a `retentionDays` outside
+  7–365 in the config no longer prevents the settings from being saved.
+- **The command palette search finds documents** in collections that do not have both `title` and
+  `name`, including on a custom `useAsTitle` field, and keeps apostrophes. The response gains
+  `searched` and `total`, and the palette says when only some collections were searched.
+- **The palette shortcut chosen in the settings works from the first key press**, the shortcuts help
+  lists it, and `mod+/` no longer opens the help at the same time.
+- **The number of recent documents is applied**, including `0`, and they are listed on opening on
+  sites with many collections too.
+- **The command palette and the shortcuts help are visible with the sidebar closed.** They were
+  rendered inside it. `react-dom` is now declared as a peer dependency.
 
 - **Editing from a list view no longer takes a published document offline.** On a collection with
   drafts, a published document with a pending draft went back to draft, with the draft's content,
@@ -14,10 +79,23 @@
   edit view.
 - **Pressing Enter in an inline edit on a card no longer opens the document**, and a click elsewhere
   on a card while the edit is saving no longer opens it.
+- **A widget 7 or 8 rows tall no longer blocks the saving of the dashboard.** The screen and the
+  server share the same bounds, and a change that is refused or lost is now reported. The 50,000
+  character limit of a layout is enforced.
+- **The image preview and the relation card show up**: they load the document behind the id,
+  including numeric ids, polymorphic and `hasMany` values.
+- **The toggle, status badge and rating fields respect `readOnly` and the disabled state.** They
+  also no longer replace a `Field` or `Cell` component the host declared: on such a field yours is
+  used again, so regenerate your import map.
+- **`aup-audit-preferences` applies `--fix`, `--json` and `--slug`**, and exits `2` or `1` instead of
+  always `0`: a CI job that passed may now fail. It stops without deleting anything when the admin
+  accounts cannot be read.
 
 ### Changed
 
 - `bulkUpdateStatus` also returns `drafted`, the number of successes saved into a pending draft.
+- The plugin's two collections declare `versions: false` and its hooks read the settings with an
+  explicit `overrideAccess: true`, so neither depends on a Payload default that changes in 4.
 
 ## [0.7.3] - 2026-12-10
 

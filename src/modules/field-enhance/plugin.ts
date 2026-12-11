@@ -53,14 +53,22 @@ function enhanceCollection(col: CollectionConfig, opts: EnhanceOptions): Collect
   }
 }
 
-function enhanceFields(fields: Field[], opts: EnhanceOptions): Field[] {
+/**
+ * `parentReadOnly`: Payload locks its own fields under a read-only parent, but
+ * tells a custom component nothing, so the state is written on the field.
+ */
+function enhanceFields(fields: Field[], opts: EnhanceOptions, parentReadOnly = false): Field[] {
   return fields.map((field): Field => {
+    const own = (field as { admin?: { readOnly?: boolean } }).admin?.readOnly
+    const readOnly = own ?? parentReadOnly
+    const inherited = own === undefined && parentReadOnly ? { readOnly: true } : undefined
+
     // Skip UI fields and unnamed fields
     if (!('name' in field)) {
       // Handle group/row/collapsible/tabs that contain sub-fields
       if ('fields' in field) {
         const f = field as Field & { fields: Field[] }
-        return { ...f, fields: enhanceFields(f.fields, opts) } as unknown as Field
+        return { ...f, fields: enhanceFields(f.fields, opts, readOnly) } as unknown as Field
       }
       if ('tabs' in field) {
         return field // Don't recurse into tabs — complex type, low ROI
@@ -78,9 +86,10 @@ function enhanceFields(fields: Field[], opts: EnhanceOptions): Field[] {
           ...f,
           admin: {
             ...f.admin,
+            ...inherited,
             components: {
               ...(f.admin?.components as Record<string, unknown>),
-              Field: '@consilioweb/payload-admin-ui-pro/client#ToggleField',
+              Field: hostComponent(f, 'Field') ?? '@consilioweb/payload-admin-ui-pro/client#ToggleField',
             },
           },
         } as unknown as Field
@@ -95,10 +104,11 @@ function enhanceFields(fields: Field[], opts: EnhanceOptions): Field[] {
           ...f,
           admin: {
             ...f.admin,
+            ...inherited,
             components: {
               ...(f.admin?.components as Record<string, unknown>),
-              Field: '@consilioweb/payload-admin-ui-pro/client#StatusBadgeField',
-              Cell: '@consilioweb/payload-admin-ui-pro/client#StatusBadgeCell',
+              Field: hostComponent(f, 'Field') ?? '@consilioweb/payload-admin-ui-pro/client#StatusBadgeField',
+              Cell: hostComponent(f, 'Cell') ?? '@consilioweb/payload-admin-ui-pro/client#StatusBadgeCell',
             },
           },
         } as unknown as Field
@@ -113,9 +123,10 @@ function enhanceFields(fields: Field[], opts: EnhanceOptions): Field[] {
           ...f,
           admin: {
             ...f.admin,
+            ...inherited,
             components: {
               ...(f.admin?.components as Record<string, unknown>),
-              Field: '@consilioweb/payload-admin-ui-pro/client#RatingField',
+              Field: hostComponent(f, 'Field') ?? '@consilioweb/payload-admin-ui-pro/client#RatingField',
             },
           },
         } as unknown as Field
@@ -161,11 +172,16 @@ function enhanceFields(fields: Field[], opts: EnhanceOptions): Field[] {
     // Recurse into group/array fields
     if (field.type === 'group' || field.type === 'array') {
       const f = field as Field & { fields: Field[] }
-      return { ...f, fields: enhanceFields(f.fields, opts) } as unknown as Field
+      return { ...f, fields: enhanceFields(f.fields, opts, readOnly) } as unknown as Field
     }
 
     return field
   })
+}
+
+/** A component the host set on the field wins over ours. */
+function hostComponent(field: { admin?: Record<string, unknown> }, slot: 'Cell' | 'Field'): unknown {
+  return (field.admin?.components as Record<string, unknown> | undefined)?.[slot]
 }
 
 function isStatusField(field: { name?: string }): boolean {
