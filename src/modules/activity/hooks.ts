@@ -214,7 +214,7 @@ function fireNotificationRulesFromSettings(
 
   // Otherwise fetch settings async and fire rules when ready
   payload
-    .findGlobal({ slug: 'aup-settings', depth: 0 })
+    .findGlobal({ slug: 'aup-settings', depth: 0, overrideAccess: true })
     .then((settings: any) => {
       const rawRules = settings?.activityConfig?.notificationRules
       const rules: NotificationRule[] = Array.isArray(rawRules)

@@ -51,6 +51,8 @@ export function createActivityLogCollection(
     admin: {
       hidden: true,
     },
+    // Explicit: Payload 4 versions collections by default.
+    versions: false,
     access: {
       read: canAccessActivityLog,
       // Only internal hooks create entries — block direct API creation

@@ -431,23 +431,20 @@ from `userCollectionSlug`.
 
 | Dependency | Version | Peer |
 |------------|---------|------|
-| Node.js | `^18.20.2 \|\| >=20.9.0` | engines |
-| Payload CMS | `^3.79.1` | required |
-| `@payloadcms/ui` | `^3.79.1` | required — the field-enhance components import `useField` |
-| React and `react-dom` | `^18.0.0 \|\| ^19.0.0` | required |
+| Node.js | `>=20.9.0` | engines |
+| Payload CMS | `>=3.90.0 <4` | required |
+| `@payloadcms/ui` | `>=3.90.0 <4` | required — the field-enhance components import `useField` |
+| React and `react-dom` | `^19.0.1` | required |
 
-The floor is `3.79.1` and not `3.0.0` for two reasons. Payload releases before `3.79.1` carry a
-pre-authentication account takeover (GHSA-hp5w-3hxx-vmwf) and an SQL injection: a plugin range of
-`^3.0.0` invited a host to install one and satisfy npm. And the plugin would not have worked there
-anyway — it types its dashboard view with `AdminViewServerProps`, which Payload added in `3.24.0`,
-and mounts the document timeline and the presence indicator in
-`admin.components.edit.beforeDocumentControls`, a slot that did not exist before `3.36.0` (on an
-older host those two features render nowhere, silently). Nothing in the package needs anything
-newer than that, so the range stays open to the whole `3.x` line above the floor; development and
-CI run on `3.88`.
+The floor is `3.90.0`: Payload releases before it carry published security advisories, some of them
+critical, and the range of a plugin should not invite a host to stay on one. Development and CI run
+on `3.95`, and Payload 4 is not supported yet.
 
-Next.js is not a peer dependency: the package never imports it. The React range you can actually
-use is the one your `@payloadcms/ui` version allows — recent releases require React 19.
+Your Payload version narrows these ranges further. Check the `engines` of `payload` and the peers of
+`@payloadcms/ui` and `@payloadcms/next`: recent releases require Node `22.23.5` or later and newer
+React 19 and Next.js patch releases.
+
+Next.js is not a peer dependency of this package.
 
 The package ships **ESM only**. `require()` from a CommonJS file is not supported.
 
@@ -591,6 +588,9 @@ it off for a while, do not generate or push a migration in the meantime.
 The releases below say whether they change the schema.
 
 ### 0.7.x → next release
+
+**Requirements raised.** `payload` and `@payloadcms/ui` `>=3.90.0 <4`, React `^19.0.1`, Node
+`>=20.9.0` — see [Requirements](#requirements).
 
 **Schema change: columns removed from the settings global.** Three groups of settings that nothing
 read are gone: **Active Modules**, **List Views** and **Field Enhancements**. Use the plugin config

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+**Requirements raised — check them before updating.** `payload` and `@payloadcms/ui` must be
+`>=3.90.0 <4` (was `^3.79.1`), React and `react-dom` `^19.0.1` (React 18 is no longer accepted, as
+`@payloadcms/ui` already required 19), and Node `>=20.9.0` (was `^18.20.2 || >=20.9.0`). Payload
+releases before `3.90.0` carry published security advisories. No schema change comes with this.
+
 **Behaviour change — check who can open Settings → Admin UI Pro after updating.** Writing the
 settings is now refused to accounts that could do it before:
 
@@ -26,6 +31,7 @@ migration. The plugin config is unchanged.
 - `user.aupPermissions` can only lower a permission level, no longer raise it.
 - Activity log entries can no longer be deleted through the API; only the retention purge removes
   them.
+- The development script that resets a demo site is no longer part of the published package.
 
 ### Fixed
 
@@ -59,6 +65,8 @@ migration. The plugin config is unchanged.
 ### Changed
 
 - `bulkUpdateStatus` also returns `drafted`, the number of successes saved into a pending draft.
+- The plugin's two collections declare `versions: false` and its hooks read the settings with an
+  explicit `overrideAccess: true`, so neither depends on a Payload default that changes in 4.
 
 ## [0.7.3] - 2026-12-10
 
