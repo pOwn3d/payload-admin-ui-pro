@@ -36,12 +36,18 @@ migration. The plugin config is unchanged.
 - Activity log entries can no longer be deleted through the API; only the retention purge removes
   them.
 - The development script that resets a demo site is no longer part of the published package.
+- Presence now asks for panel access and read access to the document, and shows a name rather than
+  an e-mail address when the account has one. Updating is recommended.
 
 ### Fixed
 
 - **The document history shows the entries of the open document**, however many other documents were
   edited since, and also with text ids (MongoDB, UUID, custom ids). `GET /admin-ui-pro/activity`
   accepts `docId`.
+- **Autosaves no longer flood the activity log and the webhooks.** The autosaves of one editor on
+  one document share one entry for 10 minutes, and the notification rules fire once for it.
+- **Leaving a document removes you from its presence list**, including when the tab is closed; the
+  departure used to count as a new heartbeat.
 - **Retention (days)** set in the panel is used by the scheduled purge and the cleanup endpoint, and
   its description no longer promises an automatic deletion when no purge is scheduled.
 - **Track changed field names**, unchecked, records no field name. `activity.trackFields` is now read

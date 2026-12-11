@@ -39,7 +39,8 @@ export function canAccessActivityLog({ req }: { req: PayloadRequest }): boolean 
  * - Hidden from admin nav
  * - Read: admin only (see canAccessActivityLog)
  * - Create: system only (via hooks, not direct API)
- * - Update: nobody (immutable)
+ * - Update: nobody through the API; the hooks complete the entry that groups
+ *   one editor's autosaves
  * - Delete: nobody — the retention purge runs with `overrideAccess: true`
  */
 export function createActivityLogCollection(
@@ -57,7 +58,7 @@ export function createActivityLogCollection(
       read: canAccessActivityLog,
       // Only internal hooks create entries — block direct API creation
       create: () => false,
-      // Immutable — no updates allowed
+      // No updates through the API
       update: () => false,
       // Only the retention purge deletes, bypassing access
       delete: () => false,

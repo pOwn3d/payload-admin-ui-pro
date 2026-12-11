@@ -236,6 +236,10 @@ This module also injects the favicon override and the dark mode toggle into `aft
 - Audit trail on every tracked collection: who, what action, which collection, which document,
   which field **names** changed — never the values, and the fields listed in `SENSITIVE_FIELDS`
   (password, token, apiKey, …) are stripped.
+- **Autosaves are grouped**: the autosaves of one editor on one document share one entry for 10
+  minutes, which gathers the changed field names and fires the notification rules once. Any other
+  write to the document — publishing, for instance — gets its own entry. The grouping is kept in
+  memory, so several server instances may write a few more entries.
 - Notification bell in the nav with an unread count and a dropdown feed.
 - Per-document timeline (the 20 latest entries of that document) and collaboration presence,
   injected into the edit view's `beforeDocumentControls`.
@@ -394,8 +398,8 @@ would put `users#3` and `customers#3` in one bucket.
 | `GET` | `/api/admin-ui-pro/search` | Admin collection, runs as the caller | 30/min | `like` search on `useAsTitle`/`title`/`name`/`filename` across up to 5 collections, 15 results max. Answers `{ results, searched, total }`. |
 | `GET` | `/api/admin-ui-pro/activity` | Administrators (see below) | 60/min | Paginated audit trail, filtered by `collection`, `docId` and `action`. Answers `403` to everyone else. |
 | `DELETE` | `/api/admin-ui-pro/activity/cleanup` | Admin collection **and** an explicit administrator role | 5/min | Deletes entries older than the retention set in the settings global (`activity.retentionDays` until then). |
-| `GET` | `/api/admin-ui-pro/presence` | Admin collection | 120/min | Who is currently editing a given key. The key must match `presence:<collection>:<id>`. |
-| `POST` | `/api/admin-ui-pro/presence` | Admin collection | 30/min | Presence heartbeat; entries expire after 60 s. |
+| `GET` | `/api/admin-ui-pro/presence` | Admin collection, passing `access.admin` and able to read the document | 120/min | Who is currently editing a given key. The key must match `presence:<collection>:<id>`. Editors appear under their `name`, or their e-mail when the account has none. |
+| `POST` | `/api/admin-ui-pro/presence` | Same as `GET` | 30/min | Presence heartbeat; entries expire after 60 s. |
 | `DELETE` | `/api/admin-ui-pro/presence` | Admin collection | 30/min | Leaves the presence list. |
 
 Presence is kept in memory, per server instance — it does not survive a restart and is not shared

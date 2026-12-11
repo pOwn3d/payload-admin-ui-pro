@@ -23,7 +23,7 @@ const ALWAYS_SKIP = new Set([
  * Adds an audit trail that logs who did what, when.
  *
  * Adds:
- * - An 'activity-log' collection (hidden, admin-only read, no update nor delete)
+ * - An 'activity-log' collection (hidden, admin-only read, no update nor delete through the API)
  * - afterChange + afterDelete hooks on all tracked collections
  * - API endpoints for fetching and cleaning up activity
  *

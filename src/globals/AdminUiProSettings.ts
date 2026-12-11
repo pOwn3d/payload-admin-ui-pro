@@ -10,7 +10,7 @@ import {
 } from '../utils/security.js'
 import { THEME_PRESETS } from '../styles/theme-presets.js'
 import { resolvePermissionsAsync, hasPermission } from '../utils/rbac.js'
-import { isAdminCollectionUser } from '../utils/userCollection.js'
+import { isAdminCollectionUser, passesAdminAccess } from '../utils/userCollection.js'
 import { canAccessActivityLog } from '../modules/activity/collection.js'
 
 /**
@@ -761,17 +761,4 @@ async function defaultUpdateAccess(
 
   const permissions = await resolvePermissionsAsync(req.user, pluginConfig)
   return hasPermission(permissions, 'settings', 'edit')
-}
-
-async function passesAdminAccess(req: any): Promise<boolean> {
-  const adminAccess = req.payload?.collections?.[req.user.collection]?.config?.access?.admin
-  if (!adminAccess) return true
-
-  try {
-    return Boolean(await adminAccess({ req }))
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    console.warn(`[admin-ui-pro] access.admin failed (${message}); access is refused.`)
-    return false
-  }
 }

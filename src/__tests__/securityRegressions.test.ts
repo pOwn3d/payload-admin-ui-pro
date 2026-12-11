@@ -230,13 +230,18 @@ describe('webhook SSRF guard (AUP-03)', () => {
 // ── AUP-04 — presence endpoints leaking admin e-mails ───────────────────────
 
 describe('presence endpoints (AUP-04)', () => {
+  const HOST = {
+    config: CONFIG,
+    collections: { users: { config: {} } },
+    findByID: async () => ({ id: 1 }),
+  }
   const endpoints = createActivityEndpoints('activity-log', 90)
   const get = handlerFor(endpoints, '/admin-ui-pro/presence', 'get')
   const post = handlerFor(endpoints, '/admin-ui-pro/presence', 'post')
   const del = handlerFor(endpoints, '/admin-ui-pro/presence', 'delete')
 
   it('refuses a front-office account on all three verbs', async () => {
-    const base = { payload: { config: CONFIG } }
+    const base = { payload: HOST }
     expect(
       (await get({ ...base, user: asCustomer(), url: '/api/admin-ui-pro/presence?key=presence:users:1' })).status,
     ).toBe(403)
@@ -252,13 +257,13 @@ describe('presence endpoints (AUP-04)', () => {
     const admin = asAdmin({ email: 'boss@example.com' })
     await post({
       user: admin,
-      payload: { config: CONFIG },
+      payload: HOST,
       json: async () => ({ key: 'presence:users:42' }),
     })
 
     const leaked = await get({
       user: asCustomer(),
-      payload: { config: CONFIG },
+      payload: HOST,
       url: '/api/admin-ui-pro/presence?key=presence:users:42',
     })
     expect(leaked.status).toBe(403)
@@ -267,7 +272,7 @@ describe('presence endpoints (AUP-04)', () => {
     // The admin still sees the banner — the legitimate path is untouched.
     const ok = await get({
       user: asAdmin(),
-      payload: { config: CONFIG },
+      payload: HOST,
       url: '/api/admin-ui-pro/presence?key=presence:users:42',
     })
     expect(ok.status).toBe(200)
@@ -277,7 +282,7 @@ describe('presence endpoints (AUP-04)', () => {
   it('refuses a key that is not a presence key', async () => {
     const res = await post({
       user: asAdmin(),
-      payload: { config: CONFIG },
+      payload: HOST,
       json: async () => ({ key: 'anything-i-like' }),
     })
     expect(res.status).toBe(400)
