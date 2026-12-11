@@ -59,51 +59,51 @@ afterEach(() => {
 
 describe('aup-settings access.update (AUP-01)', () => {
   const update = (global: ReturnType<typeof createAdminUiProSettingsGlobal>) =>
-    global.access!.update as (args: { req: unknown }) => boolean
+    global.access!.update as (args: { req: unknown }) => boolean | Promise<boolean>
 
-  it('refuses a front-office account that no role rule would have caught', () => {
+  it('refuses a front-office account that no role rule would have caught', async () => {
     // resolvePermissions falls through to "authenticated but no recognised
     // role → ADMIN_PERMISSIONS", so before the collection check this returned
     // true and a customer could rewrite webhooks, login branding and theme CSS.
     const global = createAdminUiProSettingsGlobal({})
     expect(
-      update(global)({ req: { user: asCustomer(), payload: { config: CONFIG } } }),
+      await update(global)({ req: { user: asCustomer(), payload: { config: CONFIG } } }),
     ).toBe(false)
     expect(
-      update(global)({ req: { user: asCustomer({ role: 'admin' }), payload: { config: CONFIG } } }),
+      await update(global)({ req: { user: asCustomer({ role: 'admin' }), payload: { config: CONFIG } } }),
     ).toBe(false)
   })
 
-  it('keeps letting an admin without any role through — the documented fallback', () => {
+  it('keeps letting an admin without any role through — the documented fallback', async () => {
     const global = createAdminUiProSettingsGlobal({})
     expect(
-      update(global)({ req: { user: asAdmin(), payload: { config: CONFIG } } }),
+      await update(global)({ req: { user: asAdmin(), payload: { config: CONFIG } } }),
     ).toBe(true)
   })
 
-  it('still refuses anonymous callers', () => {
+  it('still refuses anonymous callers', async () => {
     const global = createAdminUiProSettingsGlobal({})
-    expect(update(global)({ req: { user: null, payload: { config: CONFIG } } })).toBe(false)
+    expect(await update(global)({ req: { user: null, payload: { config: CONFIG } } })).toBe(false)
   })
 
-  it("consults the host's own access.permissions resolver", () => {
+  it("consults the host's own access.permissions resolver", async () => {
     // The bare `defaultUpdateAccess` reference never received pluginConfig, so
     // a host locking settings down through this resolver was ignored.
     const global = createAdminUiProSettingsGlobal({
       access: { permissions: (user: any) => ({ settings: user.role === 'owner' }) },
     })
     expect(
-      update(global)({ req: { user: asAdmin({ role: 'owner' }), payload: { config: CONFIG } } }),
+      await update(global)({ req: { user: asAdmin({ role: 'owner' }), payload: { config: CONFIG } } }),
     ).toBe(true)
     expect(
-      update(global)({ req: { user: asAdmin({ role: 'staff' }), payload: { config: CONFIG } } }),
+      await update(global)({ req: { user: asAdmin({ role: 'staff' }), payload: { config: CONFIG } } }),
     ).toBe(false)
   })
 
-  it('leaves a host-supplied access.settings rule in charge', () => {
+  it('leaves a host-supplied access.settings rule in charge', async () => {
     const global = createAdminUiProSettingsGlobal({ access: { settings: () => true } })
     expect(
-      update(global)({ req: { user: asCustomer(), payload: { config: CONFIG } } }),
+      await update(global)({ req: { user: asCustomer(), payload: { config: CONFIG } } }),
     ).toBe(true)
   })
 })

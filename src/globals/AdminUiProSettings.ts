@@ -9,7 +9,7 @@ import {
   containsDangerousCSS,
 } from '../utils/security.js'
 import { THEME_PRESETS } from '../styles/theme-presets.js'
-import { resolvePermissions, hasPermission } from '../utils/rbac.js'
+import { resolvePermissionsAsync, hasPermission } from '../utils/rbac.js'
 import { isAdminCollectionUser } from '../utils/userCollection.js'
 import { canAccessActivityLog } from '../modules/activity/collection.js'
 
@@ -66,6 +66,16 @@ export function createAdminUiProSettingsGlobal(
   // to let anyone enter.
   const webhookAllowedHosts = activityDefaults.webhookAllowedHosts
 
+  // `defaultUpdateAccess` is referenced through a closure, not passed bare: it
+  // needs `pluginConfig` to consult the host's own `access.permissions` resolver.
+  const updateAccess =
+    pluginConfig.access?.settings ??
+    (({ req }: { req: any }) => defaultUpdateAccess({ req }, pluginConfig))
+
+  // The same rule, as the yes / no a field-level read needs.
+  const canWriteSettings = async (args: any): Promise<boolean> =>
+    Boolean(args?.req?.user) && (await updateAccess(args)) === true
+
   // Build theme options from presets
   const themeOptions = THEME_PRESETS.map((t) => ({
     label: { en: t.name, fr: t.nameFr },
@@ -81,12 +91,7 @@ export function createAdminUiProSettingsGlobal(
     },
     access: {
       read: () => true,
-      // `defaultUpdateAccess` is referenced through a closure, not passed bare:
-      // it needs `pluginConfig` to consult the host's own `access.permissions`
-      // resolver. Without it, a host that wrote
-      // `access: { permissions: (user) => ({ settings: user.role === 'owner' }) }`
-      // believed writes were locked down while the resolver was never called.
-      update: pluginConfig.access?.settings ?? (({ req }: { req: any }) => defaultUpdateAccess({ req }, pluginConfig)),
+      update: updateAccess,
     },
     fields: [
       // ── Modules Toggle ─────────────────────────────────────────────
@@ -509,29 +514,16 @@ export function createAdminUiProSettingsGlobal(
             // read the configuration of that journal either. One source of
             // truth, including its documented fail-open on hosts that declare
             // no role field at all.
-            // Whoever may WRITE the global may read this subtree. Without that
-            // second branch a host whose admin role is named `owner`, `manager`
-            // or anything the RBAC table does not list kept `update` on the
-            // global — `resolvePermissions` treats an unknown role as an admin —
-            // while losing `read` here. Payload builds the edit form out of the
-            // readable fields only, so the next save posted the document back
-            // WITHOUT `activityConfig`: a read gate silently deleting the
-            // notification rules it was added to protect.
+            // Whoever may WRITE the global may read this subtree too: Payload
+            // builds the edit form out of the readable fields only, so a writer
+            // who could not read it would post the document back without it.
             access: {
               read: (args: any) => {
                 if (canAccessActivityLog(args)) return true
-                // Second branch, and the collection check is NOT optional here:
-                // `resolvePermissions` reads a role off the user without caring
-                // which auth collection issued it, so without this guard a
-                // front-office account carrying `role: 'owner'` would read the
-                // webhook URL — reopening AUP-02 through the very branch added
-                // to stop a read gate from deleting data.
+                // The collection check is NOT optional: a role is read off the
+                // user without caring which auth collection issued it.
                 if (!isAdminCollectionUser(args?.req)) return false
-                return hasPermission(
-                  resolvePermissions(args?.req?.user, pluginConfig),
-                  'settings',
-                  'edit',
-                )
+                return canWriteSettings(args)
               },
             },
             fields: [
@@ -627,6 +619,9 @@ export function createAdminUiProSettingsGlobal(
                     name: 'webhookUrl',
                     type: 'text',
                     label: { en: 'Webhook URL', fr: 'URL du webhook' },
+                    // The URL is a credential: reading it takes the same right
+                    // as writing it.
+                    access: { read: canWriteSettings },
                     admin: {
                       condition: (_data, siblingData) => siblingData?.channel === 'webhook',
                       description: {
@@ -895,32 +890,37 @@ export function createAdminUiProSettingsGlobal(
 }
 
 /**
- * Who may write the settings global.
+ * Who may write the settings global, when the host gives no `access.settings`.
  *
- * Two layers:
- *
- * 1. The caller must belong to the admin user collection. Without this, a
- *    member of ANY other auth collection — a front-office customer with a
- *    normal signup — reached branch 4 of `resolvePermissions` ("authenticated
- *    but no recognised role → full access") and could POST
- *    `/api/globals/aup-settings`: notification webhooks pointed at their own
- *    server, login-page branding rewritten into a credential-phishing page,
- *    custom theme CSS injected on every admin page. The globals REST route is
- *    not admin-only; it evaluates this rule and nothing else.
- * 2. The plugin's RBAC, WITH `pluginConfig` so a host-provided
- *    `access.permissions` resolver is actually consulted.
- *
- * The generous branch-4 fallback for an admin account without a recognised
- * role is kept — that is the documented behaviour for setups without RBAC —
- * it simply no longer applies to a principal from another collection.
+ * 1. The caller belongs to the admin user collection — `req.user` alone is also
+ *    true for a member of any other auth collection.
+ * 2. That collection's `access.admin`, if any, lets them into the panel. The
+ *    globals REST route does not check it by itself.
+ * 3. The plugin's RBAC grants `settings`, the host's `access.permissions`
+ *    resolver being awaited.
  */
-function defaultUpdateAccess({ req }: { req: any }, pluginConfig?: AdminUiProConfig): boolean {
-  if (!req.user) return false
+async function defaultUpdateAccess(
+  { req }: { req: any },
+  pluginConfig?: AdminUiProConfig,
+): Promise<boolean> {
   if (!isAdminCollectionUser(req)) return false
+  if (!(await passesAdminAccess(req))) return false
 
-  // Use RBAC system to determine settings access
-  const permissions = resolvePermissions(req.user, pluginConfig)
+  const permissions = await resolvePermissionsAsync(req.user, pluginConfig)
   return hasPermission(permissions, 'settings', 'edit')
+}
+
+async function passesAdminAccess(req: any): Promise<boolean> {
+  const adminAccess = req.payload?.collections?.[req.user.collection]?.config?.access?.admin
+  if (!adminAccess) return true
+
+  try {
+    return Boolean(await adminAccess({ req }))
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.warn(`[admin-ui-pro] access.admin failed (${message}); access is refused.`)
+    return false
+  }
 }
 
 function moduleToggle(

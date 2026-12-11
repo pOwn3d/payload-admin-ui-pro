@@ -281,7 +281,7 @@ and `payload-support`.
 | `activity` | `false \| ActivityModuleConfig` | enabled | Audit trail. |
 | `theme.preset` | `string` | `'indigo-pro'` | Default value of the settings global's preset select. |
 | `theme.accent` | `string` | — | Default custom accent (HSL). Read **only** when the preset is `custom`; with any other preset the theme's own accent wins. Custom colours are validated as whole colour values — a string that could terminate its CSS declaration is refused, at input time and again before injection. |
-| `access.settings` | `Access` | RBAC `settings: edit` | Update access on the `aup-settings` global. |
+| `access.settings` | `Access` | see [Who can write the settings](#who-can-write-the-settings) | Update access on the `aup-settings` global, also applied to reading webhook URLs. |
 | `access.permissions` | `(user) => Record<string, boolean \| string> \| Promise<Record<string, boolean \| string>>` | — | Custom permission resolver. The exported `PermissionsCallback` type is narrower (`AupPermissions`), but this is the signature TypeScript actually enforces on the config. See [Access Control](#access-control). |
 | `componentPaths` | `{ loginBackground?, faviconInjector? }` | package paths | Override component paths for symlinked monorepo development. |
 
@@ -408,7 +408,7 @@ across replicas.
 |------|------|------|-------|
 | `activity-log` | Audit trail entries. Hidden from the nav. | Members of the `admin.user` collection holding an `admin`/`superadmin` role (case-insensitive, plain strings or `{ value }` entries). Hosts that declare no role field at all keep access. | Create and update are refused for everyone — entries are written by internal hooks and are immutable. Delete follows the same rule as read. |
 | `dashboard-preferences` | One widget layout per user. Hidden from the nav. | Own row, and only for members of the `admin.user` collection — ids are per-collection sequences, so an id scope alone does not separate `users#3` from `customers#3`. | Update and delete: same rule. Create: members of the `admin.user` collection, **and only for their own row** — the posted `user` must be the caller. The `user` field also refuses to be rewritten afterwards, so a row cannot change hands; `unique` on `user` is what keeps it to one row each. |
-| `aup-settings` (global) | All admin-panel settings. Appears under **Settings**. | Public — the login page reads its branding before anyone signs in — **except** the `activityConfig` group, restricted to the `admin.user` collection because it carries webhook URLs, which are bearer credentials. | Members of the `admin.user` collection, then `access.settings` or the RBAC `settings: edit` permission. |
+| `aup-settings` (global) | All admin-panel settings. Appears under **Settings**. | Public — the login page reads its branding before anyone signs in — **except** the `activityConfig` group, restricted to the `admin.user` collection because it carries webhook URLs, which are bearer credentials. | `access.settings` if set; otherwise members of the `admin.user` collection who pass its `access.admin` and hold the RBAC `settings` permission. `webhookUrl` is read under the same rule. See [Who can write the settings](#who-can-write-the-settings). |
 
 Both collection slugs are fixed. The `user` relationship on each points at the collection resolved
 from `userCollectionSlug`.
@@ -457,29 +457,33 @@ branding UI.
 import { resolvePermissions, hasPermission } from '@consilioweb/payload-admin-ui-pro'
 ```
 
-Resolution order: `user.aupPermissions` on the user document, then `access.permissions` from the
-plugin config, then the role table below.
+Resolution: `access.permissions` from the plugin config, or else the role table below. The result is
+then narrowed by `user.aupPermissions`, if the user document carries one: it can lower a level,
+never raise it.
 
 | Role (`user.role` or `user.roles`) | dashboard | listViews | quickActions | fieldEnhance | branding | activity | settings |
 |------------------------------------|-----------|-----------|--------------|--------------|----------|----------|----------|
 | `admin`, `superadmin` | edit | yes | yes | yes | edit | view | yes |
 | `editor`, `author` | view | yes | yes | yes | view | view | no |
 | `user`, `viewer` | view | no | no | no | no | no | no |
+| Any other role | view | no | no | no | no | no | no |
 | No authenticated user | view | no | no | no | no | no | no |
-| Unrecognised role, or no role field at all | edit | yes | yes | yes | edit | view | yes |
+| No role information at all | edit | yes | yes | yes | edit | view | yes |
 
-The last row is the fallback, and it is the admin preset — deliberately generous, so that a project
-without RBAC is not locked out of its own admin panel. Only an authenticated user ever reaches it:
-with no user at all the resolver returns the `user` preset, hence the row above. Roles are matched
-case-insensitively, and a `roles` array may hold plain strings or `{ value }` entries.
+The last row is the admin preset, so that a project without RBAC is not locked out of its own admin
+panel. "No role information" means no `roles` value and no `role` value (missing, `null` or empty).
+A `roles` list, even empty, counts as information, and so does a `role` held as a relation or a
+number. If your auth collection has an optional role field, give every account a role: an account
+left without one is treated as an administrator. Roles are matched case-insensitively, and a `roles`
+array may hold plain strings or `{ value }` entries.
 
 An empty-string `role` is ignored in favour of the `roles` array, so `{ role: '', roles: ['editor'] }`
-resolves to the editor preset rather than falling through to that fallback.
+resolves to the editor preset.
 
 ```ts
 adminUiProPlugin({
   access: {
-    // The callback receives the USER, not a { user } wrapper.
+    // The callback receives the USER, not a { user } wrapper. It may be async.
     permissions: (user) => ({
       dashboard: 'edit',
       settings: user.role === 'admin',
@@ -489,17 +493,26 @@ adminUiProPlugin({
 })
 ```
 
-> Whatever your resolver returns is merged **on top of the admin preset** — `{ ...ADMIN_PERMISSIONS,
-> ...result }`. Keys you omit therefore keep their admin value: the example above never mentions
-> `listViews`, `quickActions`, `fieldEnhance` or `branding`, so all four stay fully granted, and
-> `permissions: () => ({ settings: false })` restricts nothing but `settings`. To restrict, return
-> the complete object. The same merge applies to `aupPermissions` set on a user document.
+> Whatever your resolver returns is merged on top of the admin preset: the modules you omit keep
+> their admin value. `settings` is the exception — omitted, it follows the role table. To restrict
+> other modules, return them explicitly.
 
-> The resolver runs inside a `try`. If it throws — for instance when written `({ user }) => …`,
-> which reads `user` off a user document that has no such field — the error is logged with
-> `[admin-ui-pro]` and resolution falls through to the role table, whose own fallback is the
-> **admin** preset. A restriction written the wrong way can therefore grant more than intended, not
-> less: check your server logs after changing it.
+> A resolver that throws, rejects or returns something other than an object **refuses** access, and
+> the error is logged with `[admin-ui-pro]`. The synchronous `resolvePermissions` refuses an async
+> resolver too: use `resolvePermissionsAsync`.
+
+### Who can write the settings
+
+Without `access.settings`, writing the `aup-settings` global takes all three:
+
+1. an account of the `admin.user` collection;
+2. that collection's `access.admin`, if defined, returning true;
+3. the `settings` permission above.
+
+`access.settings`, when set, replaces the three checks. Reading a notification `webhookUrl` follows
+the same rule as writing, and the exported configuration (**Export / Import**) leaves webhook URLs
+out. Importing it on the same site keeps the stored URLs; on another site, add `webhookUrl` to each
+webhook rule before importing.
 
 ## Widget SDK
 

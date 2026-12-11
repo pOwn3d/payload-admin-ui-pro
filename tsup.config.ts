@@ -105,6 +105,7 @@ export default defineConfig([
       'src/modules/activity/NotificationBell.tsx',
       'src/modules/activity/PresenceIndicator.tsx',
       'src/modules/branding/ExportImportUI.tsx',
+      'src/modules/branding/exportableSettings.ts',
       'src/modules/branding/ThemeMarketplace.tsx',
       'src/modules/dashboard/widgets/WelcomeWidget.tsx',
       'src/modules/list-views/CalendarListView.tsx',

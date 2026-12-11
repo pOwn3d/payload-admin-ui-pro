@@ -162,19 +162,19 @@ describe('login background — tightening does not brick the settings global', (
 describe('activityConfig is gated by the audit-trail rule (AUP3-02)', () => {
   const read = findField(global.fields, 'activityConfig').access.read as (a: {
     req: unknown
-  }) => boolean
+  }) => boolean | Promise<boolean>
 
   const req = (user: unknown) => ({ req: { user, payload: { config: CONFIG } } })
 
-  it('hides the webhook URL from a back-office account the plugin excludes from activity', () => {
+  it('hides the webhook URL from a back-office account the plugin excludes from activity', async () => {
     // `viewer` and `user` carry `activity: false`, `editor` / `author` are 403
     // on the audit trail itself. Reading the CONFIGURATION of that trail — a
     // Slack/Discord webhook URL, i.e. a bearer credential — must not be looser
     // than reading the trail.
     for (const role of ['viewer', 'user', 'editor', 'author']) {
-      expect(read(req({ id: '2', collection: 'users', role })), role).toBe(false)
+      expect(await read(req({ id: '2', collection: 'users', role })), role).toBe(false)
     }
-    expect(read(req({ id: '3', collection: 'users', roles: ['viewer'] }))).toBe(false)
+    expect(await read(req({ id: '3', collection: 'users', roles: ['viewer'] }))).toBe(false)
   })
 
   it('still hides it from another auth collection and from anonymous', () => {
@@ -193,7 +193,7 @@ describe('activityConfig is gated by the audit-trail rule (AUP3-02)', () => {
     expect(read(req({ id: '1', collection: 'users' }))).toBe(true)
   })
 
-  it('is the very rule of the audit trail, not a second implementation of it', () => {
+  it('is the very rule of the audit trail, not a second implementation of it', async () => {
     // Two sources of truth for one notion is how the hole reopens: the log said
     // "collection AND role", the config subtree said "collection".
     const cases = [
@@ -203,7 +203,7 @@ describe('activityConfig is gated by the audit-trail rule (AUP3-02)', () => {
       { id: '4', collection: 'users' },
     ]
     for (const user of cases) {
-      expect(read(req(user)), JSON.stringify(user)).toBe(
+      expect(await read(req(user)), JSON.stringify(user)).toBe(
         canAccessActivityLog({ req: { user, payload: { config: CONFIG } } } as never),
       )
     }

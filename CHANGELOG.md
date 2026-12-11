@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+**Behaviour change — check who can open Settings → Admin UI Pro after updating.** Writing the
+settings is now refused to accounts that could do it before:
+
+- accounts whose role is not `admin` or `superadmin` — including custom names such as `owner` or
+  `manager`. Grant them with `access.permissions` returning `{ settings: true }`, or with
+  `access.settings`. Only an account with no role information at all keeps the previous fallback;
+- accounts the admin collection's `access.admin` keeps out of the panel;
+- everyone, while an `access.permissions` resolver throws or rejects. An async resolver is now
+  awaited by the settings rules.
+
+### Security
+
+- Tightened who can write the settings and who can read notification webhook URLs; webhook URLs are
+  no longer part of the exported configuration. Updating is recommended.
+- `user.aupPermissions` can only lower a permission level, no longer raise it.
+
 ### Fixed
 
 - **Editing from a list view no longer takes a published document offline.** On a collection with

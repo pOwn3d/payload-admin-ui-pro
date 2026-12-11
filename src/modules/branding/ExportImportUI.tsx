@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react'
 import { useAupT } from '../../utils/useTranslation.js'
+import { withoutWebhookUrls } from './exportableSettings.js'
 
 /**
  * Export/Import UI component for settings.
@@ -22,7 +23,7 @@ export const ExportImportUI: React.FC = () => {
         if (data) {
           // Strip internal fields
           const { id, globalType, createdAt, updatedAt, ...exportable } = data
-          setConfig(JSON.stringify(exportable, null, 2))
+          setConfig(JSON.stringify(withoutWebhookUrls(exportable), null, 2))
         }
       })
       .catch(() => {})
@@ -63,7 +64,12 @@ export const ExportImportUI: React.FC = () => {
         // Reload to apply
         setTimeout(() => window.location.reload(), 1500)
       } else {
-        setStatus({ type: 'error', message: 'Import failed — check JSON format' })
+        // The server names the refused field, e.g. a webhook rule without URL.
+        const body = (await res.json().catch(() => null)) as { errors?: { message?: string }[] } | null
+        setStatus({
+          type: 'error',
+          message: body?.errors?.[0]?.message || 'Import failed — check JSON format',
+        })
       }
     } catch {
       setStatus({ type: 'error', message: 'Invalid JSON — please check syntax' })
