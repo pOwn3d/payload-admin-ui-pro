@@ -55,7 +55,6 @@ export { ActivityFeedWidget } from './modules/activity/ActivityFeedWidget.js'
 export { NotificationBell } from './modules/activity/NotificationBell.js'
 export { PresenceIndicator } from './modules/activity/PresenceIndicator.js'
 export { DocumentTimeline } from './modules/activity/DocumentTimeline.js'
-export { VersionDiff } from './modules/activity/VersionDiff.js'
 
 // Settings reloader + theme preview + export/import
 export { SettingsReloader } from './modules/branding/SettingsReloader.js'

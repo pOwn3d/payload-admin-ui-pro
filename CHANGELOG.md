@@ -7,6 +7,10 @@
 `@payloadcms/ui` already required 19), and Node `>=20.9.0` (was `^18.20.2 || >=20.9.0`). Payload
 releases before `3.90.0` carry published security advisories. No schema change comes with this.
 
+**`VersionDiff` is removed — regenerate your import map** (`payload generate:importmap`). The panel
+called a route that does not exist, so it never showed; use Payload's **Versions** tab to compare
+and restore. The `./client` export is gone.
+
 **Behaviour change — check who can open Settings → Admin UI Pro after updating.** Writing the
 settings is now refused to accounts that could do it before:
 
@@ -35,6 +39,9 @@ migration. The plugin config is unchanged.
 
 ### Fixed
 
+- **The document history shows the entries of the open document**, however many other documents were
+  edited since, and also with text ids (MongoDB, UUID, custom ids). `GET /admin-ui-pro/activity`
+  accepts `docId`.
 - **Retention (days)** set in the panel is used by the scheduled purge and the cleanup endpoint, and
   its description no longer promises an automatic deletion when no purge is scheduled.
 - **Track changed field names**, unchecked, records no field name. `activity.trackFields` is now read

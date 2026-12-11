@@ -131,7 +131,8 @@ export function activityModule(
       return modifiedCol
     })
 
-    // 4. Inject DocumentTimeline + VersionDiff into the edit view on tracked collections.
+    // 4. Inject DocumentTimeline + PresenceIndicator into the edit view on tracked collections.
+    // Comparing and restoring versions is left to Payload's own Versions tab.
     //
     // These used to target `admin.components.afterDocument`, which does not exist
     // on a Payload collection — the key was silently dropped and none of these
@@ -152,13 +153,6 @@ export function activityModule(
         '@consilioweb/payload-admin-ui-pro/client#DocumentTimeline',
         '@consilioweb/payload-admin-ui-pro/client#PresenceIndicator',
       ]
-
-      // Inject VersionDiff only on collections that have versions enabled
-      if (col.versions) {
-        editComponents.push(
-          '@consilioweb/payload-admin-ui-pro/client#VersionDiff',
-        )
-      }
 
       modCol.admin.components.edit.beforeDocumentControls = editComponents
       return modCol

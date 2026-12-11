@@ -10,7 +10,7 @@ import { purgeExpiredActivity } from './retention.js'
  * Activity log API endpoints.
  *
  * GET /api/admin-ui-pro/activity — fetch recent activity entries
- *   Query params: limit (default 20, max 100), page, collection, action
+ *   Query params: limit (default 20, max 100), page, collection, docId, action
  *
  * DELETE /api/admin-ui-pro/activity/cleanup — delete entries older than retentionDays
  *
@@ -117,10 +117,12 @@ export function createActivityEndpoints(
           const limit = Math.min(Number(url.searchParams.get('limit')) || 20, 100)
           const page = Number(url.searchParams.get('page')) || 1
           const filterCollection = url.searchParams.get('collection')
+          const filterDocId = url.searchParams.get('docId')
           const filterAction = url.searchParams.get('action')
 
           const where: Record<string, { equals: string }> = {}
           if (filterCollection) where.collection = { equals: filterCollection }
+          if (filterDocId) where.docId = { equals: filterDocId }
           if (filterAction) where.action = { equals: filterAction }
 
           const result = await req.payload.find({

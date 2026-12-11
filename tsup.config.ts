@@ -117,8 +117,6 @@ export default defineConfig([
       'src/modules/branding/DarkModeToggle.tsx',
       'src/modules/list-views/ExportButton.tsx',
       'src/modules/activity/DocumentTimeline.tsx',
-      'src/modules/activity/VersionDiff.tsx',
-      'src/modules/activity/diffFields.ts',
       'src/modules/dashboard/widgets/BookmarksWidget.tsx',
       'src/modules/dashboard/widgets/NotesWidget.tsx',
       'src/modules/dashboard/widgets/ChartWidget.tsx',

@@ -51,7 +51,7 @@ of its own — your collections and data model are left alone.
   opt-in per field or automatic.
 - **Login branding** — background, layout, welcome message, footer, favicon, title suffix.
 - **Audit trail** — who did what and when, field names only, never field values; notification bell,
-  per-document timeline, version diff with restore, analytics widget and webhook rules.
+  per-document timeline, analytics widget and webhook rules.
 - **Collaboration presence** — who else has this document open.
 - **Dark mode toggle** and a **Plugins Hub** that detects the other ConsilioWEB plugins installed.
 - **7 UI languages** — English, French, German, Spanish, Italian, Portuguese, Japanese — on both the
@@ -237,10 +237,9 @@ This module also injects the favicon override and the dark mode toggle into `aft
   which field **names** changed — never the values, and the fields listed in `SENSITIVE_FIELDS`
   (password, token, apiKey, …) are stripped.
 - Notification bell in the nav with an unread count and a dropdown feed.
-- Per-document timeline and collaboration presence, injected into the edit view's
-  `beforeDocumentControls`.
-- Version diff with word-level comparison and restore, injected only on collections that have
-  `versions` enabled.
+- Per-document timeline (the 20 latest entries of that document) and collaboration presence,
+  injected into the edit view's `beforeDocumentControls`.
+- Comparing and restoring versions is Payload's own **Versions** tab; the plugin adds none.
 - Notification rules, configured in the settings global: match an event (create/update/delete), a
   collection slug (or `*`), and optionally a field-equals condition, then POST the action metadata
   to a webhook — fire-and-forget, 5 s timeout, never any field values. The `in-app` channel is a
@@ -393,7 +392,7 @@ would put `users#3` and `customers#3` in one bucket.
 | `PATCH` | `/api/admin-ui-pro/dashboard` | Admin collection, runs as the caller | 30/min | Saves the layout after strict size and structure validation. |
 | `DELETE` | `/api/admin-ui-pro/dashboard` | Admin collection, runs as the caller | 10/min | Resets the layout to the default. |
 | `GET` | `/api/admin-ui-pro/search` | Admin collection, runs as the caller | 30/min | `like` search on `useAsTitle`/`title`/`name`/`filename` across up to 5 collections, 15 results max. Answers `{ results, searched, total }`. |
-| `GET` | `/api/admin-ui-pro/activity` | Administrators (see below) | 60/min | Paginated audit trail. Answers `403` to everyone else. |
+| `GET` | `/api/admin-ui-pro/activity` | Administrators (see below) | 60/min | Paginated audit trail, filtered by `collection`, `docId` and `action`. Answers `403` to everyone else. |
 | `DELETE` | `/api/admin-ui-pro/activity/cleanup` | Admin collection **and** an explicit administrator role | 5/min | Deletes entries older than the retention set in the settings global (`activity.retentionDays` until then). |
 | `GET` | `/api/admin-ui-pro/presence` | Admin collection | 120/min | Who is currently editing a given key. The key must match `presence:<collection>:<id>`. |
 | `POST` | `/api/admin-ui-pro/presence` | Admin collection | 30/min | Presence heartbeat; entries expire after 60 s. |
@@ -591,6 +590,9 @@ The releases below say whether they change the schema.
 
 **Requirements raised.** `payload` and `@payloadcms/ui` `>=3.90.0 <4`, React `^19.0.1`, Node
 `>=20.9.0` — see [Requirements](#requirements).
+
+**`VersionDiff` is removed** from `./client`. Regenerate the import map
+(`payload generate:importmap`) before building.
 
 **Schema change: columns removed from the settings global.** Three groups of settings that nothing
 read are gone: **Active Modules**, **List Views** and **Field Enhancements**. Use the plugin config

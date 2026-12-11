@@ -154,7 +154,6 @@ describe('components mounted from the import map are wrapped', () => {
     ['modules/field-enhance/RelationCardField.tsx', ['RelationCardField']],
     ['modules/activity/DocumentTimeline.tsx', ['DocumentTimeline']],
     ['modules/activity/PresenceIndicator.tsx', ['PresenceIndicator']],
-    ['modules/activity/VersionDiff.tsx', ['VersionDiff']],
     ['modules/activity/NotificationBell.tsx', ['NotificationBell']],
   ]
 
