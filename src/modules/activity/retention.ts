@@ -8,9 +8,14 @@
  * problem that grows by itself — and the integrator who read the option
  * believed it was handled.
  *
+ * The window is the one set in the settings global, `retentionDays` from the
+ * plugin config being its default.
+ *
  * The cutoff lives here, in one place, so the manual endpoint and the scheduled
  * job cannot drift apart.
  */
+
+import { resolveRetentionDays, type SettingsPayload } from './settings.js'
 
 /** Minimal surface of the Payload instance this needs — endpoints get a
  *  `req.payload`, the job handler gets `payload`, and tests get neither. */
@@ -104,11 +109,11 @@ export function createActivityCleanupTask(args: {
     slug: ACTIVITY_CLEANUP_TASK_SLUG,
     label: 'Admin UI Pro — activity log retention',
     schedule: [{ cron, queue }],
-    handler: async ({ req }: { req: { payload: RetentionPayload } }) => {
+    handler: async ({ req }: { req: { payload: RetentionPayload & SettingsPayload } }) => {
       const { deleted, cutoffDate } = await purgeExpiredActivity({
         payload: req.payload,
         logCollectionSlug,
-        retentionDays,
+        retentionDays: await resolveRetentionDays(req.payload, retentionDays),
       })
       return { output: { deleted, cutoffDate } }
     },

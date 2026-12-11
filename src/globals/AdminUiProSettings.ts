@@ -76,6 +76,11 @@ export function createAdminUiProSettingsGlobal(
   const canWriteSettings = async (args: any): Promise<boolean> =>
     Boolean(args?.req?.user) && (await updateAccess(args)) === true
 
+  // The code values are the defaults of the two journal settings below; the
+  // bounds widen to hold them, otherwise the global could not be saved at all.
+  const retentionDefault = activityDefaults.retentionDays ?? 90
+  const purgeScheduled = Boolean(activityDefaults.retentionSchedule)
+
   // Build theme options from presets
   const themeOptions = THEME_PRESETS.map((t) => ({
     label: { en: t.name, fr: t.nameFr },
@@ -94,42 +99,14 @@ export function createAdminUiProSettingsGlobal(
       update: updateAccess,
     },
     fields: [
-      // ── Modules Toggle ─────────────────────────────────────────────
-      {
-        type: 'group',
-        name: 'modulesEnabled',
-        label: { en: 'Active Modules', fr: 'Modules actifs' },
-        admin: {
-          description: {
-            en: 'Toggle modules on/off. Note: List Views, Field Enhance, and Activity modules require a server restart to take effect.',
-            fr: 'Activez/désactivez les modules. Note : Vues de listes, Champs améliorés et Fil d\'activité nécessitent un redémarrage serveur pour prendre effet.',
-          },
-        },
-        fields: [
-          {
-            type: 'row',
-            fields: [
-              moduleToggle('dashboard', { en: 'Dashboard', fr: 'Tableau de bord' }, pluginConfig.dashboard),
-              moduleToggle('listViews', { en: 'List Views', fr: 'Vues de listes' }, pluginConfig.listViews),
-              moduleToggle('quickActions', { en: 'Quick Actions', fr: 'Actions rapides' }, pluginConfig.quickActions),
-            ],
-          },
-          {
-            type: 'row',
-            fields: [
-              moduleToggle('fieldEnhance', { en: 'Field Enhance', fr: 'Champs améliorés' }, pluginConfig.fieldEnhance),
-              moduleToggle('branding', { en: 'Branding', fr: 'Branding' }, pluginConfig.branding),
-              moduleToggle('activity', { en: 'Activity Feed', fr: 'Fil d\'activité' }, pluginConfig.activity),
-            ],
-          },
-        ],
-      },
-
       // ── Theme ──────────────────────────────────────────────────────
       {
         type: 'collapsible',
         label: { en: '🎨 Theme', fr: '🎨 Thème' },
-        admin: { initCollapsed: true },
+        admin: {
+          initCollapsed: true,
+          condition: () => pluginConfig.branding !== false,
+        },
         fields: [
           {
             type: 'group',
@@ -238,7 +215,10 @@ export function createAdminUiProSettingsGlobal(
       {
         type: 'collapsible',
         label: { en: '✦ Logo & Brand', fr: '✦ Logo & Marque' },
-        admin: { initCollapsed: true },
+        admin: {
+          initCollapsed: true,
+          condition: () => pluginConfig.branding !== false,
+        },
         fields: [
           {
             type: 'group',
@@ -301,7 +281,7 @@ export function createAdminUiProSettingsGlobal(
         label: { en: '🔐 Branding & Login', fr: '🔐 Branding & Connexion' },
         admin: {
           initCollapsed: true,
-          condition: (data) => data?.modulesEnabled?.branding !== false,
+          condition: () => pluginConfig.branding !== false,
         },
         fields: [
           {
@@ -418,7 +398,7 @@ export function createAdminUiProSettingsGlobal(
         label: { en: '📊 Dashboard', fr: '📊 Tableau de bord' },
         admin: {
           initCollapsed: true,
-          condition: (data) => data?.modulesEnabled?.dashboard !== false,
+          condition: () => pluginConfig.dashboard !== false,
         },
         fields: [
           {
@@ -489,7 +469,7 @@ export function createAdminUiProSettingsGlobal(
         label: { en: '📝 Activity Feed', fr: '📝 Fil d\'activité' },
         admin: {
           initCollapsed: true,
-          condition: (data) => data?.modulesEnabled?.activity !== false,
+          condition: () => pluginConfig.activity !== false,
         },
         fields: [
           {
@@ -531,21 +511,26 @@ export function createAdminUiProSettingsGlobal(
                 name: 'retentionDays',
                 type: 'number',
                 label: { en: 'Retention (days)', fr: 'Rétention (jours)' },
-                defaultValue: activityDefaults.retentionDays ?? 90,
-                min: 7,
-                max: 365,
+                defaultValue: retentionDefault,
+                min: Math.min(7, retentionDefault),
+                max: Math.max(365, retentionDefault),
                 admin: {
-                  description: {
-                    en: 'Activity logs older than this will be automatically cleaned up',
-                    fr: 'Les logs d\'activité plus anciens seront automatiquement supprimés',
-                  },
+                  description: purgeScheduled
+                    ? {
+                        en: 'The scheduled cleanup deletes entries older than this',
+                        fr: 'La purge planifiée supprime les entrées plus anciennes',
+                      }
+                    : {
+                        en: 'Age beyond which a manual cleanup deletes entries. No scheduled cleanup is configured: nothing is deleted on its own',
+                        fr: 'Âge au-delà duquel une purge manuelle supprime les entrées. Aucune purge planifiée n\'est configurée : rien n\'est supprimé automatiquement',
+                      },
                 },
               },
               {
                 name: 'trackFields',
                 type: 'checkbox',
                 label: { en: 'Track changed field names', fr: 'Enregistrer les noms de champs modifiés' },
-                defaultValue: true,
+                defaultValue: activityDefaults.trackFields ?? true,
                 admin: {
                   description: {
                     en: 'Records which fields were modified (never records values)',
@@ -686,7 +671,7 @@ export function createAdminUiProSettingsGlobal(
         label: { en: '⌘ Command Palette', fr: '⌘ Palette de commandes' },
         admin: {
           initCollapsed: true,
-          condition: (data) => data?.modulesEnabled?.quickActions !== false,
+          condition: () => pluginConfig.quickActions !== false,
         },
         fields: [
           {
@@ -712,138 +697,6 @@ export function createAdminUiProSettingsGlobal(
                 defaultValue: 10,
                 min: 0,
                 max: 30,
-              },
-            ],
-          },
-        ],
-      },
-
-      // ── List Views ─────────────────────────────────────────────────
-      {
-        type: 'collapsible',
-        label: { en: '📋 List Views', fr: '📋 Vues de listes' },
-        admin: {
-          initCollapsed: true,
-          condition: (data) => data?.modulesEnabled?.listViews !== false,
-        },
-        fields: [
-          {
-            type: 'group',
-            name: 'listViewsConfig',
-            label: '',
-            fields: [
-              {
-                name: 'autoDetect',
-                type: 'checkbox',
-                label: { en: 'Auto-detect view modes', fr: 'Détecter automatiquement les modes de vue' },
-                defaultValue: true,
-                admin: {
-                  description: {
-                    en: 'Automatically suggest cards/gallery/kanban based on collection field types. ⚠ Requires server restart.',
-                    fr: 'Suggérer automatiquement cards/galerie/kanban selon les types de champs. ⚠ Nécessite un redémarrage serveur.',
-                  },
-                },
-              },
-              {
-                name: 'defaultView',
-                type: 'select',
-                label: { en: 'Default View Mode', fr: 'Mode de vue par défaut' },
-                defaultValue: 'table',
-                options: [
-                  { label: { en: 'Table', fr: 'Tableau' }, value: 'table' },
-                  { label: { en: 'Cards', fr: 'Cartes' }, value: 'cards' },
-                  { label: { en: 'Gallery', fr: 'Galerie' }, value: 'gallery' },
-                  { label: { en: 'Kanban', fr: 'Kanban' }, value: 'kanban' },
-                  { label: { en: 'Calendar', fr: 'Calendrier' }, value: 'calendar' },
-                ],
-                admin: {
-                  description: {
-                    en: 'Default view for collections (users can switch individually)',
-                    fr: 'Vue par défaut pour les collections (les utilisateurs peuvent changer individuellement)',
-                  },
-                },
-              },
-              {
-                name: 'savedFilters',
-                type: 'checkbox',
-                label: { en: 'Enable saved filters', fr: 'Activer les filtres sauvegardés' },
-                defaultValue: true,
-              },
-            ],
-          },
-        ],
-      },
-
-      // ── Field Enhance ──────────────────────────────────────────────
-      {
-        type: 'collapsible',
-        label: { en: '✨ Field Enhancements', fr: '✨ Améliorations des champs' },
-        admin: {
-          initCollapsed: true,
-          condition: (data) => data?.modulesEnabled?.fieldEnhance !== false,
-        },
-        fields: [
-          {
-            type: 'group',
-            name: 'fieldEnhanceConfig',
-            label: '',
-            fields: [
-              {
-                name: 'aggressive',
-                type: 'checkbox',
-                label: { en: 'Auto-enhance fields', fr: 'Améliorer automatiquement les champs' },
-                defaultValue: false,
-                admin: {
-                  description: {
-                    en: 'When enabled, automatically detects and enhances fields. ⚠ Requires server restart.',
-                    fr: 'Quand activé, détecte et améliore automatiquement les champs. ⚠ Nécessite un redémarrage serveur.',
-                  },
-                },
-              },
-              {
-                type: 'row',
-                fields: [
-                  {
-                    name: 'toggle',
-                    type: 'checkbox',
-                    label: { en: 'Toggle switches', fr: 'Interrupteurs toggle' },
-                    defaultValue: true,
-                    admin: { width: '33%', description: { en: 'Checkbox → switch', fr: 'Checkbox → interrupteur' } },
-                  },
-                  {
-                    name: 'statusBadge',
-                    type: 'checkbox',
-                    label: { en: 'Status badges', fr: 'Badges de statut' },
-                    defaultValue: true,
-                    admin: { width: '33%', description: { en: 'Select → colored pills', fr: 'Select → pilules colorées' } },
-                  },
-                  {
-                    name: 'rating',
-                    type: 'checkbox',
-                    label: { en: 'Star ratings', fr: 'Notes étoiles' },
-                    defaultValue: true,
-                    admin: { width: '33%', description: { en: 'Number → stars', fr: 'Number → étoiles' } },
-                  },
-                ],
-              },
-              {
-                type: 'row',
-                fields: [
-                  {
-                    name: 'imagePreview',
-                    type: 'checkbox',
-                    label: { en: 'Image previews', fr: 'Aperçus images' },
-                    defaultValue: true,
-                    admin: { width: '50%', description: { en: 'Upload → inline preview', fr: 'Upload → aperçu inline' } },
-                  },
-                  {
-                    name: 'relationCard',
-                    type: 'checkbox',
-                    label: { en: 'Relation cards', fr: 'Cartes relation' },
-                    defaultValue: true,
-                    admin: { width: '50%', description: { en: 'Relationship → card preview', fr: 'Relationship → carte aperçu' } },
-                  },
-                ],
               },
             ],
           },
@@ -920,22 +773,5 @@ async function passesAdminAccess(req: any): Promise<boolean> {
     const message = err instanceof Error ? err.message : String(err)
     console.warn(`[admin-ui-pro] access.admin failed (${message}); access is refused.`)
     return false
-  }
-}
-
-function moduleToggle(
-  name: string,
-  label: string | Record<string, string>,
-  configValue: false | object | undefined,
-) {
-  return {
-    name,
-    type: 'checkbox' as const,
-    label,
-    defaultValue: configValue !== false,
-    admin: {
-      width: '33%',
-      readOnly: configValue === false,
-    },
   }
 }

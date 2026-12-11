@@ -1,5 +1,6 @@
 import type { CollectionAfterChangeHook, CollectionAfterDeleteHook } from 'payload'
 import { SENSITIVE_FIELDS } from '../../types.js'
+import { tracksFieldNames } from './settings.js'
 import { executeNotificationRules } from './notificationRules.js'
 import type { NotificationRule, NotificationEvent } from './notificationRules.js'
 import type { WebhookFetchOptions } from '../../utils/ssrf.js'
@@ -11,6 +12,8 @@ export interface ActivityHookOptions {
   userCollectionSlug?: string
   /** Internal hosts the plugin config explicitly allows as webhook targets. */
   webhookAllowedHosts?: string[]
+  /** `activity.trackFields`, used while the settings global holds no value. */
+  trackFields?: boolean
 }
 
 /**
@@ -53,7 +56,11 @@ export function createAfterChangeHook(
     try {
       // Determine which fields changed (for updates)
       let changedFields: string[] = []
-      if (operation === 'update' && previousDoc) {
+      if (
+        operation === 'update' &&
+        previousDoc &&
+        (await tracksFieldNames(req.payload as never, options?.trackFields ?? true))
+      ) {
         changedFields = getChangedFields(previousDoc, doc)
       }
 

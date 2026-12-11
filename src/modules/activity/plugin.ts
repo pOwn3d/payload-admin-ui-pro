@@ -23,7 +23,7 @@ const ALWAYS_SKIP = new Set([
  * Adds an audit trail that logs who did what, when.
  *
  * Adds:
- * - An 'activity-log' collection (hidden, admin-only read, immutable)
+ * - An 'activity-log' collection (hidden, admin-only read, no update nor delete)
  * - afterChange + afterDelete hooks on all tracked collections
  * - API endpoints for fetching and cleaning up activity
  *
@@ -48,6 +48,7 @@ export function activityModule(
     const hookOptions = {
       userCollectionSlug,
       webhookAllowedHosts: moduleConfig?.webhookAllowedHosts,
+      trackFields: moduleConfig?.trackFields,
     }
     const targetCollections = moduleConfig?.collections
     const skipCollections = new Set([

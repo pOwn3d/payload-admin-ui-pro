@@ -12,13 +12,29 @@ settings is now refused to accounts that could do it before:
 - everyone, while an `access.permissions` resolver throws or rejects. An async resolver is now
   awaited by the settings rules.
 
+**The journal settings of the panel now apply — check Retention (days) before updating.** It drives
+the purge from now on, instead of `activity.retentionDays` in your code, which is only its default.
+
+**Schema change.** The **Active Modules**, **List Views** and **Field Enhancements** settings, which
+nothing read, are removed from the `aup-settings` global. See the README, *Upgrading*, for the
+migration. The plugin config is unchanged.
+
 ### Security
 
 - Tightened who can write the settings and who can read notification webhook URLs; webhook URLs are
   no longer part of the exported configuration. Updating is recommended.
 - `user.aupPermissions` can only lower a permission level, no longer raise it.
+- Activity log entries can no longer be deleted through the API; only the retention purge removes
+  them.
 
 ### Fixed
+
+- **Retention (days)** set in the panel is used by the scheduled purge and the cleanup endpoint, and
+  its description no longer promises an automatic deletion when no purge is scheduled.
+- **Track changed field names**, unchecked, records no field name. `activity.trackFields` is now read
+  as its default.
+- The settings of a module turned off in code are no longer shown, and a `retentionDays` outside
+  7–365 in the config no longer prevents the settings from being saved.
 
 - **Editing from a list view no longer takes a published document offline.** On a collection with
   drafts, a published document with a pending draft went back to draft, with the draft's content,

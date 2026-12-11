@@ -99,7 +99,7 @@ describe('DELETE /admin-ui-pro/activity/cleanup', () => {
     const del = vi.fn().mockResolvedValue({ docs: [{ id: 1 }, { id: 2 }] })
     const res = await handler({
       user: { id: userId(), collection: 'users', role: 'admin' },
-      payload: { delete: del },
+      payload: { delete: del, findGlobal: async () => ({}) },
     })
     expect(res.status).toBe(200)
     expect(await res.json()).toMatchObject({ deleted: 2 })
@@ -110,7 +110,7 @@ describe('DELETE /admin-ui-pro/activity/cleanup', () => {
       const del = vi.fn().mockResolvedValue({ docs: [] })
       const res = await handler({
         user: { id: userId(), collection: 'users', ...shape },
-        payload: { delete: del },
+        payload: { delete: del, findGlobal: async () => ({}) },
       })
       expect(res.status).toBe(200)
     }

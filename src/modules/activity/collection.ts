@@ -2,7 +2,7 @@ import type { CollectionConfig, PayloadRequest } from 'payload'
 import { isAdminRole } from '../../utils/rbac.js'
 
 /**
- * Guard for reading / pruning the audit trail.
+ * Guard for reading the audit trail.
  *
  * Three layers, on purpose:
  *
@@ -40,7 +40,7 @@ export function canAccessActivityLog({ req }: { req: PayloadRequest }): boolean 
  * - Read: admin only (see canAccessActivityLog)
  * - Create: system only (via hooks, not direct API)
  * - Update: nobody (immutable)
- * - Delete: admin only (for retention cleanup)
+ * - Delete: nobody — the retention purge runs with `overrideAccess: true`
  */
 export function createActivityLogCollection(
   slug: string = 'activity-log',
@@ -57,8 +57,8 @@ export function createActivityLogCollection(
       create: () => false,
       // Immutable — no updates allowed
       update: () => false,
-      // Admin can delete for retention cleanup
-      delete: canAccessActivityLog,
+      // Only the retention purge deletes, bypassing access
+      delete: () => false,
     },
     fields: [
       {

@@ -12,6 +12,8 @@ function fakePayload(deletedCount = 0) {
   const calls: Array<Record<string, unknown>> = []
   return {
     calls,
+    // A settings global nobody has saved yet.
+    findGlobal: vi.fn(async () => ({})),
     delete: vi.fn(async (args: Record<string, unknown>) => {
       calls.push(args)
       return { docs: Array.from({ length: deletedCount }, (_, i) => ({ id: i })) }

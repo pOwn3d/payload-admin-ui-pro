@@ -102,8 +102,9 @@ Payload resolves those paths through `app/(payload)/admin/importMap.js`, so unti
 regenerated none of the injected components render — no error, just nothing.
 Re-run it after every upgrade of this package.
 
-Everything else is configured from **Settings > Admin UI Pro** in the admin panel
-(`/admin/globals/aup-settings`).
+Appearance, dashboard, command palette and journal settings are edited from **Settings > Admin UI Pro**
+in the admin panel (`/admin/globals/aup-settings`). Modules, list views and field enhancements are
+configured in the plugin config.
 
 ## Modules
 
@@ -271,7 +272,7 @@ and `payload-support`.
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `enabled` | `boolean` | `true` | `false` returns the incoming config untouched. |
+| `enabled` | `boolean` | `true` | `false` returns the incoming config untouched, so the plugin's tables leave your schema — read [Turning the plugin or a module off](#turning-the-plugin-or-a-module-off) first. |
 | `userCollectionSlug` | `string` | auto-detected | Slug of the collection that authenticates admin users; both hidden collections build a relationship on it. Resolution order: this option, then `admin.user`, then the first collection with `auth`, then `'users'`. Set it only when auto-detection picks the wrong one. |
 | `dashboard` | `false \| DashboardModuleConfig` | enabled | Widget dashboard replacing the default view. |
 | `listViews` | `false \| ListViewsModuleConfig` | enabled | Alternative list views. |
@@ -302,7 +303,8 @@ and `payload-support`.
 | `fieldEnhance.rating` | `boolean` | `true` | Enable the number enhancement. |
 | `fieldEnhance.imagePreview` | `boolean` | `true` | Enable the upload enhancement. |
 | `fieldEnhance.relationCard` | `boolean` | `true` | Enable the relationship enhancement. |
-| `activity.retentionDays` | `number` | `90` | Age cutoff for the purge. Read by the cleanup endpoint and by the scheduled job below. `0` or a negative value purges **nothing** — emptying the log stays a manual act. |
+| `activity.retentionDays` | `number` | `90` | Age cutoff for the purge, and default of **Retention (days)** in the settings global: once the settings are saved, the panel value is the one the cleanup endpoint and the scheduled job apply. `0` or a negative value purges **nothing**. |
+| `activity.trackFields` | `boolean` | `true` | Record the names of the changed fields. Default of the matching panel setting, which wins once saved. |
 | `activity.retentionSchedule` | `boolean \| string` | `false` | Runs the purge automatically as a Payload Jobs task. `true` schedules it daily at 03:00; a string is used as the cron expression. **Off by default** — see [Database and updates](#database-and-updates) for what switching it on adds to your schema, and what has to run the queue. |
 | `activity.retentionQueue` | `string` | `'default'` | Queue the retention job is filed under. |
 | `activity.collections` | `string[]` | all | Track only these collections. |
@@ -349,8 +351,6 @@ so nobody spends an afternoon wondering why they do nothing.
 | `listViews.savedFilters` | Saved views are always available on the non-table views. |
 | `quickActions.shortcut`, `quickActions.recentDocsCount` | The `commandPalette` group of the settings global. |
 | `quickActions.actions`, `quickActions.searchCollections` | No substitute today; the palette is injected without props. |
-| `fieldEnhance` sub-toggles at runtime | The plugin config values above are the ones that apply; the settings global mirrors them for display only. |
-| `activity.trackFields` | `activityConfig.trackFields` in the settings global. |
 | `branding.faviconUrl` | `branding.faviconUrl` in the settings global. |
 | `componentPaths.loginView` | Only `loginBackground` and `faviconInjector` are read. |
 
@@ -358,7 +358,7 @@ so nobody spends an afternoon wondering why they do nothing.
 
 | Setting | Type | Requires restart? |
 |---------|------|-------------------|
-| Theme, branding, dashboard | Runtime (settings global) | No |
+| Theme, branding, dashboard, journal retention and field names, command palette, notification rules | Runtime (settings global) | No |
 | List Views auto-detect | Build-time (plugin config) | Yes |
 | Field Enhance aggressive | Build-time (plugin config) | Yes |
 | Activity collections | Build-time (plugin config) | Yes |
@@ -388,7 +388,7 @@ would put `users#3` and `customers#3` in one bucket.
 | `DELETE` | `/api/admin-ui-pro/dashboard` | Admin collection, runs as the caller | 10/min | Resets the layout to the default. |
 | `GET` | `/api/admin-ui-pro/search` | Admin collection, runs as the caller | 30/min | `like` search on `title`/`name` across up to 5 collections, 15 results max. |
 | `GET` | `/api/admin-ui-pro/activity` | Administrators (see below) | 60/min | Paginated audit trail. Answers `403` to everyone else. |
-| `DELETE` | `/api/admin-ui-pro/activity/cleanup` | Admin collection **and** an explicit administrator role | 5/min | Deletes entries older than `retentionDays`. |
+| `DELETE` | `/api/admin-ui-pro/activity/cleanup` | Admin collection **and** an explicit administrator role | 5/min | Deletes entries older than the retention set in the settings global (`activity.retentionDays` until then). |
 | `GET` | `/api/admin-ui-pro/presence` | Admin collection | 120/min | Who is currently editing a given key. The key must match `presence:<collection>:<id>`. |
 | `POST` | `/api/admin-ui-pro/presence` | Admin collection | 30/min | Presence heartbeat; entries expire after 60 s. |
 | `DELETE` | `/api/admin-ui-pro/presence` | Admin collection | 30/min | Leaves the presence list. |
@@ -406,7 +406,7 @@ across replicas.
 
 | Slug | Role | Read | Write |
 |------|------|------|-------|
-| `activity-log` | Audit trail entries. Hidden from the nav. | Members of the `admin.user` collection holding an `admin`/`superadmin` role (case-insensitive, plain strings or `{ value }` entries). Hosts that declare no role field at all keep access. | Create and update are refused for everyone — entries are written by internal hooks and are immutable. Delete follows the same rule as read. |
+| `activity-log` | Audit trail entries. Hidden from the nav. | Members of the `admin.user` collection holding an `admin`/`superadmin` role (case-insensitive, plain strings or `{ value }` entries). Hosts that declare no role field at all keep access. | Create, update and delete are refused for everyone — entries are written by internal hooks and only the retention purge removes them. |
 | `dashboard-preferences` | One widget layout per user. Hidden from the nav. | Own row, and only for members of the `admin.user` collection — ids are per-collection sequences, so an id scope alone does not separate `users#3` from `customers#3`. | Update and delete: same rule. Create: members of the `admin.user` collection, **and only for their own row** — the posted `user` must be the caller. The `user` field also refuses to be rewritten afterwards, so a row cannot change hands; `unique` on `user` is what keeps it to one row each. |
 | `aup-settings` (global) | All admin-panel settings. Appears under **Settings**. | Public — the login page reads its branding before anyone signs in — **except** the `activityConfig` group, restricted to the `admin.user` collection because it carries webhook URLs, which are bearer credentials. | `access.settings` if set; otherwise members of the `admin.user` collection who pass its `access.admin` and hold the RBAC `settings` permission. `webhookUrl` is read under the same rule. See [Who can write the settings](#who-can-write-the-settings). |
 
@@ -547,7 +547,7 @@ host application's — so a migration file delivered inside an npm package is ne
   Never `push` — Payload skips it as soon as `NODE_ENV=production`, and mixing it with a migration
   ledger triggers a data-loss warning.
 - Every release of this plugin states in its [Upgrading](#upgrading) section whether it changes the
-  schema. **No release has so far** — verified, not assumed: `scripts/dev/schema-diff.sh v0.5.0 v0.6.0`
+  schema. **No release up to 0.7.3 did** — verified, not assumed: `scripts/dev/schema-diff.sh v0.5.0 v0.6.0`
   set-diffs the field `name`/`slug`/`type`/`relationTo` and `unique`/`index`/`required`/`hasMany`/
   `virtual` declarations between two refs, and comes back empty for every tag pair since `v0.4.0`.
 
@@ -565,11 +565,43 @@ followed by `payload jobs:run` (a system cron, a platform scheduled task), or `j
 config. Registered without a runner, the task exists and never fires. This is why it is off by
 default rather than on: paying two tables for a purge that would not run is the worse trade.
 
+### Turning the plugin or a module off
+
+A module that is off does not declare its collection, and `enabled: false` declares nothing at all.
+The next `push` or `payload migrate:create` then proposes to **drop** those tables, with their data:
+
+| Setting | Dropped |
+|---------|---------|
+| `activity: false` | `activity-log` |
+| `dashboard: false` | `dashboard-preferences` |
+| `enabled: false` | both, plus the `aup-settings` global |
+
+To pause the journal and keep its history, use `activity: { collections: [] }` instead: the schema
+does not change and nothing is recorded. There is no such switch for the whole plugin: if you turn
+it off for a while, do not generate or push a migration in the meantime.
+
 ## Upgrading
 
-Both released upgrades below are **behaviour** changes only. Neither adds, removes, renames or
-retypes a field, so there is nothing to migrate — see [Database and updates](#database-and-updates)
-for the one option that would change that.
+The releases below say whether they change the schema.
+
+### 0.7.x → next release
+
+**Schema change: columns removed from the settings global.** Three groups of settings that nothing
+read are gone: **Active Modules**, **List Views** and **Field Enhancements**. Use the plugin config
+(`dashboard`, `listViews`, `quickActions`, `fieldEnhance`, `branding`, `activity`) instead; a box
+unchecked there never switched anything off.
+
+- On SQLite and Postgres, run `payload migrate:create` then `payload migrate`. It drops the
+  `modules_enabled_*`, `list_views_config_*` and `field_enhance_config_*` columns of `aup_settings`
+  and no other setting. The new code also runs against the old schema (tried on SQLite), so the
+  migration can follow the deployment. In development, `push` asks to confirm the removal.
+- MongoDB has nothing to migrate.
+- `AdminUiProSettingsData` no longer declares `modulesEnabled`, `listViewsConfig` nor
+  `fieldEnhanceConfig`.
+
+**Before updating, check Settings → Admin UI Pro → Activity Feed → Retention (days).** That value
+now drives the purge. It may differ from `activity.retentionDays` in your code if the settings were
+saved before you changed the code, and a shorter value deletes more history at the next purge.
 
 ### 0.5.x → 0.6.0
 

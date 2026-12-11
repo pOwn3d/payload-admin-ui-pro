@@ -1,6 +1,7 @@
 import type { Endpoint } from 'payload'
 import { rateLimit, rateLimitResponse, userRateLimitKey } from '../../utils/security.js'
 import { isAdminRole } from '../../utils/rbac.js'
+import { resolveRetentionDays } from './settings.js'
 import { isAdminCollectionUser } from '../../utils/userCollection.js'
 import { canAccessActivityLog } from './collection.js'
 import { purgeExpiredActivity } from './retention.js'
@@ -188,7 +189,7 @@ export function createActivityEndpoints(
           const { deleted, cutoffDate } = await purgeExpiredActivity({
             payload: req.payload as never,
             logCollectionSlug,
-            retentionDays,
+            retentionDays: await resolveRetentionDays(req.payload as never, retentionDays),
           })
 
           return new Response(
