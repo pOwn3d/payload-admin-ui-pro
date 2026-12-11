@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.8.0] - 2026-12-11
 
 **Requirements raised — check them before updating.** `payload` and `@payloadcms/ui` must be
 `>=3.90.0 <4` (was `^3.79.1`), React and `react-dom` `^19.0.1` (React 18 is no longer accepted, as
