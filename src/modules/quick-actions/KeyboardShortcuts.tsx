@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useAupT } from '../../utils/useTranslation.js'
+import { createPortal } from 'react-dom'
 import { useDialogA11y } from '../../utils/dialogA11y.js'
+import { fetchSettings, paletteKey } from '../../utils/settingsCache.js'
 
 interface ShortcutDef {
   key: string
@@ -16,7 +18,7 @@ interface ShortcutDef {
  * Global keyboard shortcuts handler.
  * Injected via providers to run on every admin page.
  * Shortcuts:
- * - ⌘/ → show shortcut help
+ * - ⌘/ → show shortcut help, unless the settings give ⌘/ to the command palette
  * - ⌘E → toggle sidebar
  *
  * ⌘S / Ctrl+S is deliberately absent: Payload binds it itself.
@@ -27,6 +29,11 @@ export const KeyboardShortcuts: React.FC<{ children: React.ReactNode }> = ({ chi
   const dialogRef = useRef<HTMLDivElement>(null)
   const closeHelp = useCallback(() => setShowHelp(false), [])
   useDialogA11y({ containerRef: dialogRef, open: showHelp, onClose: closeHelp })
+
+  const [commandKey, setCommandKey] = useState('k')
+  useEffect(() => {
+    fetchSettings().then((data) => setCommandKey(paletteKey(data)))
+  }, [])
 
   const shortcutsRef = useRef<ShortcutDef[]>([])
   shortcutsRef.current = [
@@ -43,7 +50,7 @@ export const KeyboardShortcuts: React.FC<{ children: React.ReactNode }> = ({ chi
         toggler?.click()
       },
     },
-  ]
+  ].filter((shortcut) => shortcut.key !== commandKey)
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     const mod = e.metaKey || e.ctrlKey
@@ -71,7 +78,8 @@ export const KeyboardShortcuts: React.FC<{ children: React.ReactNode }> = ({ chi
   return (
     <>
       {children}
-      {showHelp && (
+      {/* Portalled out of the sidebar, inert while closed */}
+      {showHelp && createPortal(
         <>
           <div
             style={overlayStyle}
@@ -91,14 +99,15 @@ export const KeyboardShortcuts: React.FC<{ children: React.ReactNode }> = ({ chi
               ))}
               <div style={rowStyle}>
                 <span style={labelStyle}>Command palette</span>
-                <kbd style={kbdStyle}>⌘K</kbd>
+                <kbd style={kbdStyle}>⌘{commandKey.toUpperCase()}</kbd>
               </div>
             </div>
             <button onClick={() => setShowHelp(false)} type="button" style={closeBtnStyle}>
               {t('close')} <kbd style={{ ...kbdStyle, marginLeft: '6px' }}>ESC</kbd>
             </button>
           </div>
-        </>
+        </>,
+        document.body,
       )}
     </>
   )

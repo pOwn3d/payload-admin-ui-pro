@@ -66,7 +66,7 @@ pnpm add @consilioweb/payload-admin-ui-pro
 Peer dependencies, if your project does not already declare them:
 
 ```bash
-pnpm add payload @payloadcms/ui react
+pnpm add payload @payloadcms/ui react react-dom
 ```
 
 ## Quick Start
@@ -196,12 +196,18 @@ an edit from a list view still puts the document back to draft with the draft's 
 account pages, and recent documents from the first four collections.
 
 From three characters, it also queries `GET /api/admin-ui-pro/search` (debounced, rate limited to
-30 requests per minute). That search is a `like` match on `title` and `name` across at most five
-collections, capped at five results per collection and fifteen in total, and it runs as the caller —
-documents the account cannot read are not returned.
+30 requests per minute). That search is a `like` match on the fields that name a document — the
+collection's `useAsTitle`, `title`, `name` and `filename`, whichever it has as a `text`, `textarea`
+or `email` field — and it runs as the caller: documents the account cannot read are not returned.
+
+It queries at most five collections, in config order, and returns at most five results per collection
+and fifteen in total. Collections with none of those fields do not count towards the five. When some
+are left out, the palette says how many were searched out of how many.
 
 The shortcut key and the number of recent documents come from the settings global. Only `mod+k`,
-`mod+p` and `mod+/` are supported; anything else falls back to `⌘K`.
+`mod+p` and `mod+/` are supported; anything else falls back to `⌘K`. With `mod+/`, that key opens the
+palette and no longer the shortcuts help. On opening, the palette lists its first twenty entries, then
+the recent documents; `0` lists none.
 
 ### Field Enhancements
 
@@ -263,7 +269,7 @@ and `payload-support`.
 | Shortcut | Action |
 |----------|--------|
 | `⌘K` | Command palette |
-| `⌘/` | Shortcuts help dialog |
+| `⌘/` | Shortcuts help dialog (not when `mod+/` is the palette shortcut) |
 | `⌘E` | Toggle sidebar |
 
 ## Configuration
@@ -386,7 +392,7 @@ would put `users#3` and `customers#3` in one bucket.
 | `GET` | `/api/admin-ui-pro/dashboard` | Admin collection, runs as the caller | 60/min | The caller's saved widget layout. |
 | `PATCH` | `/api/admin-ui-pro/dashboard` | Admin collection, runs as the caller | 30/min | Saves the layout after strict size and structure validation. |
 | `DELETE` | `/api/admin-ui-pro/dashboard` | Admin collection, runs as the caller | 10/min | Resets the layout to the default. |
-| `GET` | `/api/admin-ui-pro/search` | Admin collection, runs as the caller | 30/min | `like` search on `title`/`name` across up to 5 collections, 15 results max. |
+| `GET` | `/api/admin-ui-pro/search` | Admin collection, runs as the caller | 30/min | `like` search on `useAsTitle`/`title`/`name`/`filename` across up to 5 collections, 15 results max. Answers `{ results, searched, total }`. |
 | `GET` | `/api/admin-ui-pro/activity` | Administrators (see below) | 60/min | Paginated audit trail. Answers `403` to everyone else. |
 | `DELETE` | `/api/admin-ui-pro/activity/cleanup` | Admin collection **and** an explicit administrator role | 5/min | Deletes entries older than the retention set in the settings global (`activity.retentionDays` until then). |
 | `GET` | `/api/admin-ui-pro/presence` | Admin collection | 120/min | Who is currently editing a given key. The key must match `presence:<collection>:<id>`. |
@@ -428,7 +434,7 @@ from `userCollectionSlug`.
 | Node.js | `^18.20.2 \|\| >=20.9.0` | engines |
 | Payload CMS | `^3.79.1` | required |
 | `@payloadcms/ui` | `^3.79.1` | required — the field-enhance components import `useField` |
-| React | `^18.0.0 \|\| ^19.0.0` | required |
+| React and `react-dom` | `^18.0.0 \|\| ^19.0.0` | required |
 
 The floor is `3.79.1` and not `3.0.0` for two reasons. Payload releases before `3.79.1` carry a
 pre-authentication account takeover (GHSA-hp5w-3hxx-vmwf) and an SQL injection: a plugin range of

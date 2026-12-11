@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useDialogA11y } from '../../utils/dialogA11y.js'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -15,6 +16,7 @@ interface PaletteItem {
 }
 
 import { fetchCollections } from '../../utils/collectionsCache.js'
+import { fetchSettings, paletteKey } from '../../utils/settingsCache.js'
 import { useAupT } from '../../utils/useTranslation.js'
 
 // Only the fields actually rendered below. Without `select`, Payload returns
@@ -59,6 +61,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ customActions })
   const [items, setItems] = useState<PaletteItem[]>([])
   const [searchResults, setSearchResults] = useState<PaletteItem[]>([])
   const [isSearching, setIsSearching] = useState(false)
+  // Set only when the server searched some of the collections, not all of them
+  const [searchLimit, setSearchLimit] = useState<{ searched: number; total: number } | null>(null)
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [shortcutKey, setShortcutKey] = useState('k') // default ⌘K
   const inputRef = useRef<HTMLInputElement>(null)
@@ -66,26 +70,20 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ customActions })
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
-  const [maxRecentDocs, setMaxRecentDocs] = useState(10)
+  // Unknown until the settings are read, so recent documents are fetched once
+  const [maxRecentDocs, setMaxRecentDocs] = useState<number | null>(null)
 
   // ── Read shortcut + recentDocsCount from settings ──────────────
   useEffect(() => {
-    import('../../utils/settingsCache.js').then(({ fetchSettings }) => {
-      fetchSettings().then((data) => {
-        const s = data?.commandPalette?.shortcut
-        if (s === 'mod+p') setShortcutKey('p')
-        else if (s === 'mod+/') setShortcutKey('/')
-        else setShortcutKey('k')
-
-        if (data?.commandPalette?.recentDocsCount !== undefined) {
-          setMaxRecentDocs(data.commandPalette.recentDocsCount)
-        }
-      })
-    }).catch(() => {})
+    fetchSettings().then((data) => {
+      setShortcutKey(paletteKey(data))
+      setMaxRecentDocs(data?.commandPalette?.recentDocsCount ?? 10)
+    })
   }, [])
 
   // ── Build search index on mount ──────────────────────────────────
   useEffect(() => {
+    if (maxRecentDocs === null) return
     let mounted = true
 
     fetchCollections()
@@ -155,15 +153,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ customActions })
           const collections = (data.collections as Array<{ slug: string }>)
             .map((c) => c.slug)
             .filter((s) => !s.startsWith('payload-') && s !== 'dashboard-preferences')
-          const docsPerCollection = Math.max(1, Math.ceil(maxRecentDocs / Math.min(collections.length, 4)))
-          for (const slug of collections.slice(0, 4)) {
+            .slice(0, 4)
+          const docsPerCollection = Math.ceil(maxRecentDocs / collections.length)
+          let remaining = maxRecentDocs
+          for (const slug of collections) {
+            if (remaining <= 0) break
             const res = await fetch(
               `/api/${slug}?limit=${docsPerCollection}&depth=0&sort=-updatedAt&${RECENT_DOCS_SELECT}`,
               { credentials: 'include' },
             )
             if (!res.ok) continue
             const json = await res.json()
-            for (const doc of json.docs || []) {
+            for (const doc of (json.docs || []).slice(0, remaining)) {
+              remaining--
               const title = doc.title || doc.name || doc.filename || doc.email || `#${doc.id}`
               index.push({
                 id: `recent-${slug}-${doc.id}`,
@@ -183,7 +185,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ customActions })
       .catch(() => {})
 
     return () => { mounted = false }
-  }, [customActions])
+  }, [customActions, maxRecentDocs])
 
   // ── Keyboard shortcut (⌘K / Ctrl+K) ─────────────────────────────
   useEffect(() => {
@@ -200,7 +202,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ customActions })
     }
     document.addEventListener('keydown', handler)
     return () => document.removeEventListener('keydown', handler)
-  }, [open])
+  }, [open, shortcutKey])
 
   // ── Focus input when opened ──────────────────────────────────────
   useEffect(() => {
@@ -226,6 +228,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ customActions })
     // Clear results when query is too short
     if (query.length < 3) {
       setSearchResults([])
+      setSearchLimit(null)
       setIsSearching(false)
       return
     }
@@ -246,7 +249,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ customActions })
           if (!res.ok) throw new Error('Search failed')
           return res.json()
         })
-        .then((data: { results: Array<{ id: string; title: string; collection: string; href: string }> }) => {
+        .then((data: {
+          results: Array<{ id: string; title: string; collection: string; href: string }>
+          searched: number
+          total: number
+        }) => {
           if (controller.signal.aborted) return
           const mapped: PaletteItem[] = (data.results || []).map((r) => ({
             id: `search-${r.collection}-${r.id}`,
@@ -256,11 +263,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ customActions })
             icon: '🔎',
           }))
           setSearchResults(mapped)
+          setSearchLimit(data.searched < data.total ? { searched: data.searched, total: data.total } : null)
           setIsSearching(false)
         })
         .catch((err) => {
           if (err?.name === 'AbortError') return
           setSearchResults([])
+          setSearchLimit(null)
           setIsSearching(false)
         })
     }, 300)
@@ -281,14 +290,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ customActions })
   }, [])
 
   // ── Filter items by query ────────────────────────────────────────
+  // On opening, the recent documents come on top of the cap: with enough
+  // collections it would otherwise leave none of them
+  const isRecent = (item: PaletteItem) => item.id.startsWith('recent-')
   const staticFiltered = query.length === 0
-    ? items.slice(0, 20)
+    ? [...items.filter((item) => !isRecent(item)).slice(0, 20), ...items.filter(isRecent)]
     : items.filter((item) =>
         fuzzyMatch(query.toLowerCase(), item.label.toLowerCase()),
       ).slice(0, 20)
 
   // Merge: search results first, then static results
-  const filtered = [...searchResults, ...staticFiltered].slice(0, 25)
+  const filtered = query.length === 0
+    ? staticFiltered
+    : [...searchResults, ...staticFiltered].slice(0, 25)
 
   // ── Keyboard navigation ──────────────────────────────────────────
   const handleKeyDown = useCallback(
@@ -334,7 +348,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ customActions })
     fi++
   }
 
-  return (
+  // Portalled: `afterNavLinks` sits in the sidebar, which Payload leaves
+  // transparent and inert while closed
+  return createPortal(
     <>
       {/* Backdrop */}
       <div className="aup-palette-overlay" onClick={() => setOpen(false)} aria-hidden="true" />
@@ -412,6 +428,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ customActions })
           )}
         </div>
 
+        {searchLimit && (
+          <div role="status" style={{ padding: '8px 20px', fontSize: '12px', color: 'var(--theme-text)', opacity: 0.6, borderTop: 'var(--aup-border-subtle)' }}>
+            {t('searchLimited', searchLimit)}
+          </div>
+        )}
+
         {/* Footer */}
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '16px',
@@ -423,7 +445,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ customActions })
           <span style={{ display: 'flex', alignItems: 'center', gap: '4px' }}><kbd className="aup-kbd">esc</kbd> {t('close')}</span>
         </div>
       </div>
-    </>
+    </>,
+    document.body,
   )
 }
 

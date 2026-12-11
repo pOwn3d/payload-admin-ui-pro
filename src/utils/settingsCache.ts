@@ -57,3 +57,9 @@ export function invalidateSettingsCache(): void {
   _cacheTimestamp = 0
   _hasFetched = false
 }
+
+/** The key that, with ⌘ / Ctrl, opens the command palette. */
+export function paletteKey(settings: AdminUiProSettingsData | null): 'k' | 'p' | '/' {
+  const shortcut = settings?.commandPalette?.shortcut
+  return shortcut === 'mod+p' ? 'p' : shortcut === 'mod+/' ? '/' : 'k'
+}

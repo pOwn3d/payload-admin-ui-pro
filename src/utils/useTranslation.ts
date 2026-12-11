@@ -139,6 +139,7 @@ const EN: Record<string, string> = {
   // Full-text search
   searchResults: 'Search Results',
   searching: 'Searching...',
+  searchLimited: 'Searched {{searched}} of {{total}} collections',
   // Bulk edit modal
   bulkEditTitle: 'Bulk Edit',
   fieldName: 'Field name',
@@ -311,6 +312,7 @@ const FR: Record<string, string> = {
   // Full-text search
   searchResults: 'Resultats de recherche',
   searching: 'Recherche en cours...',
+  searchLimited: 'Recherche dans {{searched}} collections sur {{total}}',
   // Bulk edit modal
   bulkEditTitle: 'Edition en masse',
   fieldName: 'Nom du champ',
@@ -467,6 +469,7 @@ const DE: Record<string, string> = {
   loginPage: 'Anmeldeseite',
   searchResults: 'Suchergebnisse',
   searching: 'Suche läuft...',
+  searchLimited: '{{searched}} von {{total}} Sammlungen durchsucht',
   bulkEditTitle: 'Massenbearbeitung',
   fieldName: 'Feldname',
   fieldValue: 'Wert',
@@ -618,6 +621,7 @@ const ES: Record<string, string> = {
   loginPage: 'Página de inicio de sesión',
   searchResults: 'Resultados de búsqueda',
   searching: 'Buscando...',
+  searchLimited: 'Búsqueda en {{searched}} de {{total}} colecciones',
   bulkEditTitle: 'Edición masiva',
   fieldName: 'Nombre del campo',
   fieldValue: 'Valor',
@@ -769,6 +773,7 @@ const IT: Record<string, string> = {
   loginPage: 'Pagina di accesso',
   searchResults: 'Risultati di ricerca',
   searching: 'Ricerca in corso...',
+  searchLimited: 'Ricerca in {{searched}} collezioni su {{total}}',
   bulkEditTitle: 'Modifica in blocco',
   fieldName: 'Nome del campo',
   fieldValue: 'Valore',
@@ -920,6 +925,7 @@ const PT: Record<string, string> = {
   loginPage: 'Página de login',
   searchResults: 'Resultados da pesquisa',
   searching: 'Pesquisando...',
+  searchLimited: 'Pesquisa em {{searched}} de {{total}} coleções',
   bulkEditTitle: 'Edição em massa',
   fieldName: 'Nome do campo',
   fieldValue: 'Valor',
@@ -1071,6 +1077,7 @@ const JA: Record<string, string> = {
   loginPage: 'ログインページ',
   searchResults: '検索結果',
   searching: '検索中...',
+  searchLimited: '{{total}} 件中 {{searched}} 件のコレクションを検索',
   bulkEditTitle: '一括編集',
   fieldName: 'フィールド名',
   fieldValue: '値',

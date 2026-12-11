@@ -132,7 +132,10 @@ describe('GET /admin-ui-pro/search', () => {
   )
 
   const payloadConfig = {
-    collections: [{ slug: 'posts' }, { slug: 'pages' }],
+    collections: ['posts', 'pages'].map((slug) => ({
+      slug,
+      flattenedFields: [{ name: 'title', type: 'text' }],
+    })),
     globals: [],
   }
 

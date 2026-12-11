@@ -35,6 +35,15 @@ migration. The plugin config is unchanged.
   as its default.
 - The settings of a module turned off in code are no longer shown, and a `retentionDays` outside
   7–365 in the config no longer prevents the settings from being saved.
+- **The command palette search finds documents** in collections that do not have both `title` and
+  `name`, including on a custom `useAsTitle` field, and keeps apostrophes. The response gains
+  `searched` and `total`, and the palette says when only some collections were searched.
+- **The palette shortcut chosen in the settings works from the first key press**, the shortcuts help
+  lists it, and `mod+/` no longer opens the help at the same time.
+- **The number of recent documents is applied**, including `0`, and they are listed on opening on
+  sites with many collections too.
+- **The command palette and the shortcuts help are visible with the sidebar closed.** They were
+  rendered inside it. `react-dom` is now declared as a peer dependency.
 
 - **Editing from a list view no longer takes a published document offline.** On a collection with
   drafts, a published document with a pending draft went back to draft, with the draft's content,
