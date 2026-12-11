@@ -16,6 +16,12 @@ describe('sanitizeCSS', () => {
       expect(sanitizeCSS(value), value).not.toMatch(forbidden)
     }
   })
+
+  it('keeps no opening angle bracket, whatever follows it', () => {
+    for (const value of ['a<b', '</ style>', '<!--x', '<<img']) {
+      expect(sanitizeCSS(value), value).not.toContain('<')
+    }
+  })
 })
 
 describe('selectOf', () => {

@@ -6,7 +6,8 @@ Maintenance release: no schema change, no API change.
 
 ### Changed
 
-- Stricter clean-up of the CSS values of the login background.
+- Stricter clean-up of the login background value: `<` is now removed altogether (write it `%3C` in a
+  data URI).
 - List views build their `select` query more strictly.
 - Tidier build script; the published files are the same.
 

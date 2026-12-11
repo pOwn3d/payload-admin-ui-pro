@@ -395,9 +395,7 @@ export function sanitizeCSS(value: string): string {
   do {
     previous = out
     out = out
-      .replace(/[{}]/g, '') // Remove braces that could break out of CSS rules
-      .replace(/<\/?script/gi, '') // Remove script tags
-      .replace(/<\/?style/gi, '') // Remove style tags
+      .replace(/[<{}]/g, '') // No brace to leave the rule, no `<` to leave the <style> element
       .replace(/expression\s*\(/gi, '') // Remove IE expression()
       .replace(/javascript\s*:/gi, '') // Remove javascript: protocol
       .replace(/@import/gi, '') // Remove CSS imports
