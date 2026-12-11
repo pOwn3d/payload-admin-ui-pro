@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.8.1] - 2026-12-11
+
+Maintenance release: no schema change, no API change.
+
+### Changed
+
+- Stricter clean-up of the CSS values of the login background.
+- List views build their `select` query more strictly.
+- Tidier build script; the published files are the same.
+
 ## [0.8.0] - 2026-12-11
 
 **Requirements raised — check them before updating.** `payload` and `@payloadcms/ui` must be

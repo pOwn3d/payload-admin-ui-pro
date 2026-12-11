@@ -604,7 +604,7 @@ it off for a while, do not generate or push a migration in the meantime.
 
 The releases below say whether they change the schema.
 
-### 0.7.x → next release
+### 0.7.x → 0.8.0
 
 **Requirements raised.** `payload` and `@payloadcms/ui` `>=3.90.0 <4`, React `^19.0.1`, Node
 `>=20.9.0` — see [Requirements](#requirements).
